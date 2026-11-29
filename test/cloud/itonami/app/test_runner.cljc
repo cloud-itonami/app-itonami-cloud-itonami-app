@@ -1,10 +1,10 @@
 (ns cloud.itonami.app.test-runner
   "The suite is an explicit list, and an explicit list can be incomplete
-  silently — a new `*_test.clj` that nobody adds here does not fail, it simply
+  silently — a new test file that nobody adds here does not fail, it simply
   never runs, and the build stays green while the tests in it never execute.
   (Measured: `storj_test.clj` was added and the count did not move.) So the
   list stays explicit, and `-main` refuses to run a suite that does not cover
-  every test file on the path."
+  every `.clj` or `.cljc` test file on the path."
   (:require [kotoba.io :as io]
             [kotoba.lang.text :as str]
             [kotoba.test :as test]
@@ -540,15 +540,15 @@
     cloud.itonami.app.storefront-http-test])
 
 (defn- test-namespaces-on-disk
-  "Every `*_test.clj` under test/, as the namespace symbol it declares."
+  "Derive namespace symbols from `*_test.clj` and `*_test.cljc` paths under test/."
   []
   (->> (io/file-seq (io/file "test"))
        (filter #(io/file? %))
        (map #(io/path %))
-       (filter #(str/ends-with? % "_test.clj"))
+       (filter #(re-find #"_test\.cljc?$" %))
        (map #(-> %
                  (str/replace #"^test/" "")
-                 (str/replace #"\.clj$" "")
+                 (str/replace #"\.cljc?$" "")
                  (str/replace "_" "-")
                  (str/replace "/" ".")
                  symbol))
