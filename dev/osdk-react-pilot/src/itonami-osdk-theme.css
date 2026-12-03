@@ -271,14 +271,26 @@
   }
 
   dialog {
-    width: min(32.5rem, 100% - 1.5rem);
-    max-height: calc(100% - 1.5rem);
-    padding: clamp(1rem, 4vw, 1.75rem);
+    width: min(32.5rem, 100% - 24px);
+    max-height: calc(100% - 24px);
+    padding: clamp(16px, 4vw, 28px);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--paper);
     color: var(--ink);
     overflow-wrap: anywhere;
+  }
+
+  dialog[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+
+  .dialog-body {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
   }
 
   dialog:modal {
@@ -314,8 +326,20 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: .75rem;
-    padding: .25rem;
+    gap: 12px;
+    padding: 6px;
+  }
+
+  .itonami-osdk-root .dialog-actions button {
+    line-height: 1.25;
+    padding: 8px 12px;
+  }
+
+  @media (max-width: 30em) {
+    .dialog-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   @media (max-width: 52rem) {

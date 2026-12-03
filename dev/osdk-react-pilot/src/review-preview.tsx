@@ -191,13 +191,15 @@ function ReviewForm() {
         }}
       >
         <h1 id="confirm-title">レビュー記録の確認</h1>
-        {draft && <dl>
-          <dt>対象</dt><dd>{targetLabel}</dd>
-          <dt>内容</dt><dd>{draft.summary}</dd>
-          <dt>影響</dt><dd id="confirm-impact">画面内のシミュレーションのみ</dd>
-        </dl>}
-        <p className="status" role="status">{busy ? "シミュレーション中…" : ""}</p>
-        {submitError && <p className="error" role="alert">{submitError}</p>}
+        <div className="dialog-body">
+          {draft && <dl>
+            <dt>対象</dt><dd>{targetLabel}</dd>
+            <dt>内容</dt><dd>{draft.summary}</dd>
+            <dt>影響</dt><dd id="confirm-impact">画面内のシミュレーションのみ</dd>
+          </dl>}
+          <p className="status" role="status">{busy ? "シミュレーション中…" : ""}</p>
+          {submitError && <p className="error" role="alert">{submitError}</p>}
+        </div>
         <div className="dialog-actions">
           <button ref={cancel} type="button" aria-disabled={busy} onClick={() => {
             if (!inFlight.current) {
