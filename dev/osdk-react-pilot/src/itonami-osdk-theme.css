@@ -1,0 +1,347 @@
+@layer osdk.components, itonami.brand;
+@import "@osdk/react-components/styles.css" layer(osdk.components);
+
+@layer itonami.brand {
+  /* The product defines AWAI-4144 roles on html in both theme modes. */
+  :root {
+    color-scheme: light;
+    --itonami-tap-target-min: 44px;
+
+    --osdk-surface-layer-primary: var(--paper);
+    --osdk-surface-background-color-default-rest: var(--surface);
+    --osdk-surface-border-color-default: var(--line);
+    --osdk-surface-border-radius: var(--radius);
+    --osdk-surface-spacing: var(--space-1);
+
+    --osdk-typography-color-default-rest: var(--ink);
+    --osdk-typography-color-muted: var(--muted);
+    --osdk-typography-color-primary-rest: var(--action);
+
+    --osdk-intent-primary-rest: var(--action);
+    --osdk-intent-primary-hover: var(--action-hover);
+    --osdk-intent-primary-active: var(--action-hover);
+    --osdk-intent-primary-foreground: var(--on-action);
+
+    --osdk-table-header-bg: var(--surface);
+    --osdk-table-header-color: var(--ink);
+    --osdk-table-border-color: var(--line);
+    --osdk-form-section-background: var(--surface);
+    --osdk-form-label-color: var(--ink);
+    --osdk-form-error-color: var(--osdk-typography-color-error);
+    --osdk-input-min-height: var(--itonami-tap-target-min);
+    --osdk-button-min-height: var(--itonami-tap-target-min);
+  }
+
+  :root[data-bp-color-scheme="dark"] {
+    color-scheme: dark;
+  }
+
+  @media (pointer: coarse) {
+    :root {
+      --itonami-tap-target-min: 48px;
+    }
+  }
+
+  #root {
+    isolation: isolate;
+  }
+
+  .itonami-osdk-root :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    .itonami-osdk-root :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+      outline-color: Highlight;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --osdk-form-section-transition-duration: 0s;
+    }
+  }
+}
+
+@layer itonami.brand {
+  :root {
+    --paper: #fff;
+    --surface: #f5f6f8;
+    --ink: #182332;
+    --muted: #485c74;
+    --line: #737c8b;
+    --radius: 8px;
+    --space-1: 4px;
+    --action: #1e50a2;
+    --action-hover: #173e80;
+    --on-action: #fff;
+    --focus: #1e50a2;
+    --error: #bc002d;
+    --backdrop: rgb(0 0 0 / 52%);
+    --osdk-typography-family-default: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  }
+
+  :root[data-bp-color-scheme="dark"] {
+    --paper: #14110f;
+    --surface: #272422;
+    --ink: #fff;
+    --muted: #b8b8b7;
+    --line: #857d79;
+    --action: #a5bdea;
+    --action-hover: #bfd1f1;
+    --on-action: #14110f;
+    --focus: #a5bdea;
+    --error: #ffa7b5;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 1rem / 1.6 var(--osdk-typography-family-default);
+  }
+
+  .page-width {
+    width: min(100% - clamp(2rem, 7.5vw, 5.25rem), 65rem);
+    margin-inline: auto;
+  }
+
+  .topbar {
+    border-block-end: 1px solid var(--line);
+  }
+
+  .topbar-content, .theme-control {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+  }
+
+  .topbar-content {
+    justify-content: space-between;
+    padding-block: 1rem;
+  }
+
+  .topbar-content p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem .75rem;
+    margin: 0;
+  }
+
+  .topbar-content strong {
+    font-size: 1.125rem;
+  }
+
+  .topbar-content span, .intro, .hint {
+    color: var(--muted);
+  }
+
+  main {
+    padding-block: clamp(1.75rem, 5vw, 3.5rem);
+  }
+
+  main h1, dialog h1 {
+    margin: 0;
+    font-size: clamp(1.65rem, 4vw, 2.5rem);
+    line-height: 1.25;
+  }
+
+  .intro {
+    margin: .625rem 0 clamp(1.5rem, 4vw, 2.25rem);
+  }
+
+  .review-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .panel {
+    min-width: 0;
+    padding: clamp(1rem, 2vw, 1.5rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .panel h2 {
+    margin: 0 0 1.5rem;
+    font-size: 1.35rem;
+    line-height: 1.3;
+  }
+
+  .review-table {
+    min-height: 11rem;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+  }
+
+  .review-table > * {
+    min-width: 30.5rem;
+    min-height: 11rem;
+  }
+
+  .summary-label {
+    display: block;
+    margin-block-end: .5rem;
+    font-weight: 600;
+  }
+
+  .itonami-osdk-root :where(button, select, textarea):not(.review-table *) {
+    min-height: var(--itonami-tap-target-min);
+    min-width: var(--itonami-tap-target-min);
+    max-width: 100%;
+    padding: .5rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .itonami-osdk-root button:not(.review-table button) {
+    cursor: pointer;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .itonami-osdk-root button.primary {
+    border-color: var(--action);
+    background: var(--action);
+    color: var(--on-action);
+  }
+
+  .itonami-osdk-root button.primary:hover:not([aria-disabled="true"]) {
+    border-color: var(--action-hover);
+    background: var(--action-hover);
+  }
+
+  button[aria-disabled="true"] {
+    cursor: default;
+    opacity: .65;
+  }
+
+  .itonami-osdk-root textarea {
+    display: block;
+    width: 100%;
+    resize: vertical;
+  }
+
+  .itonami-osdk-root textarea[aria-invalid="true"] {
+    border-color: var(--error);
+  }
+
+  .hint, .error, .status:not(:empty) {
+    margin: .5rem 0 .75rem;
+    font-size: .875rem;
+  }
+
+  .error {
+    color: var(--error);
+    font-weight: 600;
+  }
+
+  .status:empty {
+    margin: 0;
+  }
+
+  .skip-link {
+    position: absolute;
+    z-index: 1;
+    inset: .5rem auto auto .5rem;
+    min-height: var(--itonami-tap-target-min);
+    padding: .5rem .75rem;
+    transform: translateY(calc(-100% - 1rem));
+    background: var(--action);
+    color: var(--on-action);
+  }
+
+  .skip-link:focus {
+    transform: none;
+  }
+
+  dialog {
+    width: min(32.5rem, 100% - 1.5rem);
+    max-height: calc(100% - 1.5rem);
+    padding: clamp(1rem, 4vw, 1.75rem);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: var(--backdrop);
+  }
+
+  dialog h1 {
+    font-size: clamp(1.25rem, 3vw, 1.75rem);
+  }
+
+  dialog dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .75rem;
+    margin-block: 1.5rem;
+  }
+
+  dialog dt {
+    font-weight: 600;
+  }
+
+  dialog dd {
+    margin: 0;
+  }
+
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .75rem;
+    padding: .25rem;
+  }
+
+  @media (max-width: 52rem) {
+    .review-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .itonami-osdk-root button.primary,
+    .itonami-osdk-root button.primary:hover:not([aria-disabled="true"]) {
+      forced-color-adjust: none;
+      border-color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+
+    .itonami-osdk-root button[aria-disabled="true"] {
+      opacity: 1;
+      color: GrayText;
+      border-color: GrayText;
+    }
+
+    .itonami-osdk-root .error {
+      border-inline-start: .2rem solid Mark;
+      padding-inline-start: .5rem;
+    }
+  }
+}
