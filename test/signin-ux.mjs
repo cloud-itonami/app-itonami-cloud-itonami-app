@@ -59,7 +59,7 @@ for(const ready of [true,false]){const $=elements();let view='';$('#identity-sta
   };
   const postJSON = async (path, body, auth) => {
     posted.push({ path, body: JSON.parse(JSON.stringify(body)), auth });
-    return { ok: true, did: 'did:key:z6MkTestOwner' };
+    return { ok: true, did: 'did:example:owner' };
   };
   const ctx = {
     $, fetch: fakeFetch, postJSON,

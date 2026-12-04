@@ -76,3 +76,5 @@ e708d000e6ff634a9368fbb3a832867db1d7e6fe:test/cloud/itonami/app/awai_envelope_te
 e708d000e6ff634a9368fbb3a832867db1d7e6fe:test/cloud/itonami/app/awai_apps_test.cljk:generic-api-key:74
 e708d000e6ff634a9368fbb3a832867db1d7e6fe:test/cloud/itonami/app/awai_install_bridge_client_run.cljk:generic-api-key:24
 e708d000e6ff634a9368fbb3a832867db1d7e6fe:test/cloud/itonami/app/awai_graph_authority_test.cljk:generic-api-key:7
+# Synthetic public did:key fixture in mocked postJSON response in test/signin-ux.mjs; no private key or credential.
+76420930bde6e8434d1e39ac4ea58fc7575b262c:test/signin-ux.mjs:generic-api-key:62
