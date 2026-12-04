@@ -8,19 +8,13 @@ import {
   type RecordingRow,
   type SessionRow,
 } from "./SessionTree.js";
-import { $Actions, $Objects } from "../../osdk/sdk/dist/index.js";
+import { $Actions, $Objects } from "../../osdk/sdk/index.js";
 import { useOsdkAction } from "@osdk/react";
 
-export const VIEW_LOOPBACK_ORIGIN = "http://127.0.0.1:8788";
-const VIEW_ONTOLOGY_RID = "ri.ontology.main.ontology.itonami-cloud-itonami-app";
+import { createViewFetch, resolveViewConnection, type ItonamiAppViewProps } from "./connection.mjs";
 
-function guardedFetch(input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) {
-  const url = new URL(input instanceof Request ? input.url : String(input));
-  if (url.origin !== VIEW_LOOPBACK_ORIGIN || url.username || url.password || url.hash) {
-    throw new Error("OSDK_NON_LOOPBACK_REFUSED");
-  }
-  return fetch(input, { ...init, credentials: "omit", redirect: "error" });
-}
+export { VIEW_LOOPBACK_ORIGIN, type ItonamiAppViewProps } from "./connection.mjs";
+const VIEW_ONTOLOGY_RID = "ri.ontology.main.ontology.itonami-cloud-itonami-app";
 
 function toSessionRow(value: unknown): SessionRow | null {
   if (typeof value !== "object" || value === null) return null;
@@ -102,7 +96,7 @@ function SessionBrowser(props: { endpoint: string }) {
         approvalId: approval.approvalId,
         sessionId: approval.sessionId,
         operationName: approval.operationName,
-        endpointOrigin: "http://127.0.0.1:8788",
+        endpointOrigin: props.endpoint,
         dataCategories: "session",
         actorKind: "human",
         decision: "approved",
@@ -142,17 +136,12 @@ function SessionBrowser(props: { endpoint: string }) {
   );
 }
 
-export interface ItonamiAppViewProps {
-  readonly endpoint?: string;
-  readonly token?: string;
-}
-
-/** Loopback code-management view. The endpoint must stay on 127.0.0.1. */
+/** Production uses the resident adapter; synthetic QA requires an explicit fixture origin. */
 export function ItonamiAppView(props: ItonamiAppViewProps) {
-  const endpoint = props.endpoint ?? VIEW_LOOPBACK_ORIGIN;
+  const { endpoint, token } = resolveViewConnection(props);
   const client = useMemo(
-    () => createClient(endpoint, VIEW_ONTOLOGY_RID, async () => props.token ?? "loopback-demo", { logger: undefined }, guardedFetch),
-    [endpoint, props.token],
+    () => createClient(endpoint, VIEW_ONTOLOGY_RID, async () => token, { logger: undefined }, createViewFetch(endpoint)),
+    [endpoint, token],
   );
   return (
     <OsdkProvider client={client}>

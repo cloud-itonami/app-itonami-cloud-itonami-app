@@ -13,8 +13,8 @@
   "private": true,
   "scripts": {
     "build": "tsc",
-    "check": "pnpm --dir ../osdk install && pnpm --dir ../osdk run build:sdk && pnpm run build && node --test dist/test/server.test.mjs dist/test/view.test.mjs",
-    "dev:server": "node --experimental-strip-types src/server.mts --port 8788"
+    "check": "pnpm --dir ../osdk install && pnpm --dir ../osdk run build:sdk && pnpm run build && node --test dist/osdk-view/test/server.test.mjs dist/osdk-view/test/view.test.mjs",
+    "dev:server": "node --experimental-strip-types src/server.mts"
   },
   "dependencies": {
     "@osdk/client": "2.95.0",

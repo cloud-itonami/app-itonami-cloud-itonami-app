@@ -6,6 +6,7 @@
     "strict": true,
     "erasableSyntaxOnly": true,
     "skipLibCheck": true,
+    "rootDir": "..",
     "outDir": "dist"
   },
   "include": ["src", "test"]
