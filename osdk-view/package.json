@@ -1,0 +1,28 @@
+{
+  "devDependencies": {
+    "@types/node": "24.13.2",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "name": "@itonami/cloud-itonami-app-osdk-view",
+  "packageManager": "pnpm@10.17.1",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "check": "pnpm --dir ../osdk install && pnpm --dir ../osdk run build:sdk && pnpm run build && node --test dist/test/server.test.mjs dist/test/view.test.mjs",
+    "dev:server": "node --experimental-strip-types src/server.mts --port 8788"
+  },
+  "dependencies": {
+    "@osdk/client": "2.95.0",
+    "@osdk/react": "2.95.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "@itonami/cloud-itonami-app-osdk": "file:../osdk"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
