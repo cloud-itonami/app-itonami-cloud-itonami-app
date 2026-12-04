@@ -117,6 +117,8 @@ jobs:
         # fetches mobile/dds.lock's canonical revision from GitHub (no
         # secrets) and fails if it 404s or the bytes drift from sha256.
         run: NBB=$PWD/node_modules/.bin/nbb node --test test/itonami-mcp-ui.test.mjs test/plugin-packaging.test.mjs test/dds-pin.test.mjs
+      - name: Test mobile Amu bundle chunk limits (b32-ci-04)
+        run: node --test test/mobile-build-bundle.test.mts
 
   signin-server-tests:
     runs-on: ubuntu-latest
