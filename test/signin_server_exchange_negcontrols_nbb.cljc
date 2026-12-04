@@ -112,6 +112,11 @@
     :handoffs
     {"handoff-pending-1"    {:state "state-valid-1" :ready? false :expires-at far :created-at past}
      "handoff-not-ready"    {:state "state-other"   :ready? false :expires-at far :created-at past}
+     "handoff-link-A"       {:state "state-link-A"  :ready? false :expires-at far :created-at past}
+     "handoff-link-B"       {:state "state-link-B"  :ready? false :expires-at far :created-at past}
+     "handoff-link-expired" {:state "state-link-ex" :ready? false :expires-at past :created-at past}
+     "handoff-link-spent"   {:state "state-link-sp" :ready? :spent :token nil
+                             :expires-at far :created-at past}
      "handoff-expired-ok"   {:state "state-exp"     :ready? true  :token "stale-exp-tok"
                              :expires-at past :created-at past}
      "handoff-spent-clean"  {:state "state-sp1"     :ready? :spent :token nil
@@ -192,7 +197,11 @@
       (let [{:strs [code]} (parse-form body)]
         (case code
           ;; Deliberately permissive on replay to prove signin_server burns locally!
-          "link-valid-code-32chars-00000001"
+          ("link-valid-code-32chars-00000001"
+           "link-valid-code-no-handoff-00001"
+           "link-valid-code-bad-handoff-0002"
+           "link-valid-code-exp-handoff-0003"
+           "link-valid-code-sp-handoff-00004")
           (js/Promise.resolve
            (fake-response 302 "" {:headers {"set-cookie" "__Host-itonami_session=csess-owner-1; Path=/; HttpOnly; Secure"}}))
 
@@ -563,25 +572,97 @@
          (.then (fn [r]
                   (check! "link: upstream-burned reused code -> 400 normalized object error, no cookie, no new session"
                           (and (valid-link-400-shape? r) (no-session-cookie? r) (= 1 (count (session-ids)))))
-                  ;; Positive control: valid 32-char link code -> 200 {ok:true, did:...} + Set-Cookie + 1 new session + wakes handoff-not-ready
-                  (http-req base "POST" "/api/auth/itonami/link" {:body {:code "link-valid-code-32chars-00000001"}})))
+                  ;; Cross-handoff isolation negative controls:
+                  ;; 1. Browser-direct link WITHOUT :handoff succeeds directly, wakes ZERO pending handoffs
+                  (http-req base "POST" "/api/auth/itonami/link" {:body {:code "link-valid-code-no-handoff-00001"}})))
          (.then (fn [r]
-                  (check! "link: positive control -> 200 {ok:true, did:owner}, Set-Cookie, +1 session, handoff woken"
+                  (check! "link: browser-direct without handoff -> 200 {ok:true, did:owner}, Set-Cookie, +1 session, wakes 0 pending handoffs"
                           (and (= 200 (:status r))
                                (= true (get (:json r) "ok"))
                                (= owner-did (get (:json r) "did"))
                                (has-session-cookie? r)
                                (= 2 (count (session-ids)))
-                               (true? (get-in (read-store) [:identity :handoffs "handoff-not-ready" :ready?]))))
-                  ;; Reused exact link code -> rejected locally with 400 even though mock upstream permits replay!
-                  (reset! upstream-calls [])
-                  (http-req base "POST" "/api/auth/itonami/link" {:body {:code "link-valid-code-32chars-00000001"}})))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-not-ready" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-A" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))))
+                  (http-req base "POST" "/api/auth/itonami/handoff" {:body {:handoff "handoff-link-B"}})))
          (.then (fn [r]
-                  (check! "link: reused exact code -> 400 normalized object error, no cookie, no new session, zero upstream calls"
+                  (check! "link: polling handoff-link-B after link without handoff -> 200 {ready?:false}, no Set-Cookie"
+                          (and (= 200 (:status r)) (= {"ready?" false} (:json r)) (no-session-cookie? r)))
+                  ;; 2. Link with unknown handoff wakes ZERO pending handoffs
+                  (http-req base "POST" "/api/auth/itonami/link"
+                            {:body {:code "link-valid-code-bad-handoff-0002" :handoff "handoff-unknown-xyz"}})))
+         (.then (fn [r]
+                  (check! "link: unknown handoff -> direct 200, wakes 0 pending handoffs"
+                          (and (= 200 (:status r))
+                               (has-session-cookie? r)
+                               (= 3 (count (session-ids)))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-A" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))))
+                  ;; 3. Link with expired handoff wakes ZERO pending handoffs
+                  (http-req base "POST" "/api/auth/itonami/link"
+                            {:body {:code "link-valid-code-exp-handoff-0003" :handoff "handoff-link-expired"}})))
+         (.then (fn [r]
+                  (check! "link: expired handoff -> direct 200, wakes 0 pending handoffs (expired + unrelated stay asleep)"
+                          (and (= 200 (:status r))
+                               (has-session-cookie? r)
+                               (= 4 (count (session-ids)))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-expired" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-A" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))))
+                  ;; 4. Link with spent handoff wakes ZERO pending handoffs
+                  (http-req base "POST" "/api/auth/itonami/link"
+                            {:body {:code "link-valid-code-sp-handoff-00004" :handoff "handoff-link-spent"}})))
+         (.then (fn [r]
+                  (check! "link: spent handoff -> direct 200, spent not re-armed, wakes 0 pending handoffs"
+                          (and (= 200 (:status r))
+                               (has-session-cookie? r)
+                               (= 5 (count (session-ids)))
+                               (= :spent (get-in (read-store) [:identity :handoffs "handoff-link-spent" :ready?]))
+                               (nil? (get-in (read-store) [:identity :handoffs "handoff-link-spent" :token]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-A" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))))
+                  ;; 5. Positive control with two concurrent pending handoffs (handoff-link-A & handoff-link-B):
+                  ;; linking with handoff-link-A wakes ONLY handoff-link-A!
+                  (http-req base "POST" "/api/auth/itonami/link"
+                            {:body {:code "link-valid-code-32chars-00000001" :handoff "handoff-link-A"}})))
+         (.then (fn [r]
+                  (check! "link: positive control scoped to handoff-link-A -> 200 {ok:true, did:owner}, Set-Cookie, +1 session, only handoff-link-A ready"
+                          (and (= 200 (:status r))
+                               (= true (get (:json r) "ok"))
+                               (= owner-did (get (:json r) "did"))
+                               (has-session-cookie? r)
+                               (= 6 (count (session-ids)))
+                               (true? (get-in (read-store) [:identity :handoffs "handoff-link-A" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-not-ready" :ready?]))))
+                  ;; Polling requesting handoff-link-A succeeds with Set-Cookie
+                  (http-req base "POST" "/api/auth/itonami/handoff" {:body {:handoff "handoff-link-A"}})))
+         (.then (fn [r]
+                  (check! "link: polling requesting handoff-link-A -> 200 {ready?:true} + Set-Cookie, burned to :spent"
+                          (and (= 200 (:status r))
+                               (= {"ready?" true} (:json r))
+                               (has-session-cookie? r)
+                               (= :spent (get-in (read-store) [:identity :handoffs "handoff-link-A" :ready?]))))
+                  ;; Polling unrelated concurrent handoff-link-B returns {ready?:false} with NO Set-Cookie
+                  (http-req base "POST" "/api/auth/itonami/handoff" {:body {:handoff "handoff-link-B"}})))
+         (.then (fn [r]
+                  (check! "link: polling unrelated concurrent handoff-link-B -> 200 {ready?:false}, NO Set-Cookie"
+                          (and (= 200 (:status r))
+                               (= {"ready?" false} (:json r))
+                               (no-session-cookie? r)
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))))
+                  ;; Reused exact link code targeting handoff-link-B -> rejected locally with 400 even though mock upstream permits replay!
+                  (reset! upstream-calls [])
+                  (http-req base "POST" "/api/auth/itonami/link"
+                            {:body {:code "link-valid-code-32chars-00000001" :handoff "handoff-link-B"}})))
+         (.then (fn [r]
+                  (check! "link: reused exact code -> 400 normalized object error, no cookie, no new session, zero upstream calls, handoff-link-B stays asleep"
                           (and (valid-link-400-shape? r)
                                (no-session-cookie? r)
-                               (= 2 (count (session-ids)))
-                               (empty? @upstream-calls)))))
+                               (= 6 (count (session-ids)))
+                               (empty? @upstream-calls)
+                               (false? (get-in (read-store) [:identity :handoffs "handoff-link-B" :ready?]))))))
          (.catch (fn [e]
                    (swap! failed-checks inc)
                    (println "UNEXPECTED ERROR:" (or (some-> e .-stack) (str e)))))

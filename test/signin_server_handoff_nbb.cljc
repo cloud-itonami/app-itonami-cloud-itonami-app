@@ -35,6 +35,7 @@
                           :handoffs {"pending-S" {:state "S" :ready? false :expires-at far :created-at past}
                                      "expired-S" {:state "S" :ready? false :expires-at past :created-at past}
                                      "pending-T" {:state "T" :ready? false :expires-at far :created-at past}
+                                     "pending-U" {:state "U" :ready? false :expires-at far :created-at past}
                                      "spent-S"   {:state "S" :ready? :spent :expires-at far :created-at past}}}}))
 
      (aset js/process.env "CLOUD_ITONAMI_APP_DIR" dir)
@@ -44,8 +45,10 @@
      ;; the file declares (ns signin-server); the path-shaped require loads it
      (require 'cloud.itonami.app.signin-server)
 
+     (def total (atom 0))
      (def failed (atom 0))
      (defn- check! [label ok?]
+       (swap! total inc)
        (println (if ok? "PASS" "FAIL") label)
        (when-not ok? (swap! failed inc)))
 
@@ -62,14 +65,33 @@
        (check! "a spent handoff is not re-armed" (= :spent (:ready? (get hs "spent-S"))))
        (check! "a handoff for another state stays asleep" (false? (:ready? (get hs "pending-T")))))
 
-     (let [n (signin-server/wake-handoff-with-token! nil "tok-any")
+     (let [n (signin-server/wake-handoff-with-token! nil "tok-broadcast-refused")
            hs (persisted-handoffs)]
-       (check! "nil state wakes every remaining pending handoff (the link route's contract)" (= 1 n))
-       (check! "it was the other state's handoff" (= "tok-any" (:token (get hs "pending-T")))))
+       (check! "nil state wakes 0 handoffs (no broadcast across unrelated handoffs)" (= 0 n))
+       (check! "pending-T remains asleep after nil state" (false? (:ready? (get hs "pending-T"))))
+       (check! "pending-U remains asleep after nil state" (false? (:ready? (get hs "pending-U")))))
+
+     (let [n-nil (signin-server/wake-handoff-by-token! nil "tok-none")
+           n-unk (signin-server/wake-handoff-by-token! "unknown-handoff" "tok-none")
+           n-exp (signin-server/wake-handoff-by-token! "expired-S" "tok-none")
+           n-sp  (signin-server/wake-handoff-by-token! "spent-S" "tok-none")
+           hs    (persisted-handoffs)]
+       (check! "wake-handoff-by-token! refuses nil/unknown/expired/spent (all 0)"
+               (= [0 0 0 0] [n-nil n-unk n-exp n-sp]))
+       (check! "unrelated pending handoffs stay asleep on rejected token wakes"
+               (and (false? (:ready? (get hs "pending-T")))
+                    (false? (:ready? (get hs "pending-U"))))))
+
+     (let [n (signin-server/wake-handoff-by-token! "pending-T" "tok-T")
+           hs (persisted-handoffs)]
+       (check! "wake-handoff-by-token! wakes only the exact requesting handoff" (= 1 n))
+       (check! "pending-T is ready with tok-T while concurrent pending-U stays asleep"
+               (and (= {:ready? true :token "tok-T"} (select-keys (get hs "pending-T") [:ready? :token]))
+                    (false? (:ready? (get hs "pending-U"))))))
 
      (let [n (signin-server/wake-handoff-with-token! "S" "again")]
        (check! "boundary: nothing left to wake answers 0, not an error" (= 0 n)))
 
-     (println (str "CHECKS 8 FAILED " @failed))
+     (println (str "CHECKS " @total " FAILED " @failed))
      (fs/rmSync dir #js {:recursive true :force true})
      (js/process.exit (if (zero? @failed) 0 1))))

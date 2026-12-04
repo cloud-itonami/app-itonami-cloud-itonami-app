@@ -574,10 +574,12 @@
                    (.then (fn [text] (js/JSON.parse text))))))))
 
 (defn wake-handoff-with-token!
-  "Mark every pending handoff bound to `state-value` (every pending one when
-  nil) ready with `token`, so the poller that started the sign-in learns it
-  finished. Returns how many were woken -- a wake that found nothing must be
-  a number, not silence.
+  "Mark every pending handoff bound to `state-value` ready with `token`, so the
+  poller that started the sign-in learns it finished. Returns how many were
+  woken -- a wake that found nothing must be a number, not silence.
+
+  Refuses nil/blank `state-value` (returns 0, wakes nothing) so no caller can
+  broadcast a session across unrelated pending handoffs.
 
   `identity-state` already IS the `:identity` map. Until 2026-09-15 this and
   the callback route read `(:identity (identity-state))`, which is nil, so no
@@ -586,17 +588,40 @@
   day on state.edn: transaction `used? true`, session issued 08:44:27Z,
   handoff still `ready? false`, nothing on the log."
   [state-value token]
-  (let [handoffs (:handoffs (identity-state))
-        woken (atom 0)]
-    (doseq [[htok h] handoffs]
-      (when (and (or (nil? state-value) (= (:state h) state-value))
-                 (not (:ready? h))
-                 (pos? (compare (:expires-at h) (now-iso))))
-        (swap! woken inc)
-        (transact! (fn [s]
-                     (assoc-in s [:identity :handoffs htok]
-                               (assoc h :ready? true :token token))))))
-    @woken))
+  (if-not (and (string? state-value) (not (str/blank? state-value))
+               (string? token) (not (str/blank? token)))
+    0
+    (let [handoffs (:handoffs (identity-state))
+          woken (atom 0)]
+      (doseq [[htok h] handoffs]
+        (when (and (= (:state h) state-value)
+                   (false? (:ready? h))
+                   (pos? (compare (:expires-at h) (now-iso))))
+          (swap! woken inc)
+          (transact! (fn [s]
+                       (assoc-in s [:identity :handoffs htok]
+                                 (assoc h :ready? true :token token))))))
+      @woken)))
+
+(defn wake-handoff-by-token!
+  "Mark ONLY the exact pending, unexpired, unspent handoff keyed by
+  `handoff-token` ready with `token`. Returns 1 when woken, 0 when
+  `handoff-token` is missing, blank, unknown, expired, already ready, or spent.
+  Never wakes any unrelated pending handoff."
+  [handoff-token token]
+  (if-not (and (string? handoff-token) (not (str/blank? handoff-token))
+               (string? token) (not (str/blank? token)))
+    0
+    (let [h (get-in (identity-state) [:handoffs handoff-token])]
+      (if (and h
+               (false? (:ready? h))
+               (pos? (compare (:expires-at h) (now-iso))))
+        (do
+          (transact! (fn [s]
+                       (assoc-in s [:identity :handoffs handoff-token]
+                                 (assoc h :ready? true :token token))))
+          1)
+        0))))
 
 (defn- central-claim-identity! [profile]
   (let [subject (or (aget profile "sub") (aget profile "did"))
@@ -1679,11 +1704,12 @@
     (and (= method "POST") (= p "/api/auth/itonami/link"))
     ;; Cross-device: the iPhone's controller-link page shows a one-time code;
     ;; the local app's owner types it here. The server redeems it against the
-    ;; central auth plane, claims the identity, and wakes the most recent
-    ;; pending handoff (the webview that asked for this sign-in).
+    ;; central auth plane, claims the identity, and wakes ONLY the exact
+    ;; requesting pending handoff when bound via `:handoff` in the body.
     (.then (read-body! req)
            (fn [body]
-             (let [code (:code body)]
+             (let [code (:code body)
+                   handoff-token (:handoff body)]
                (if-not (and (string? code) (<= 16 (count code) 256))
                  (json res 400 {"ok" false
                                 "error" {"message" "接続コードの形式が違います。"}})
@@ -1711,10 +1737,10 @@
                                                    (assoc-in s [:identity :used-link-codes code-digest]
                                                              {:used-at (now-iso)})))
                                       (swap! in-flight-link-codes disj code-digest)
-                                      ;; wake every pending handoff (the link code
-                                      ;; carries no state) — the webview's poll
-                                      ;; picks the first ready one.
-                                      (wake-handoff-with-token! nil tok)
+                                      ;; Wake ONLY the exact requesting pending handoff when
+                                      ;; explicitly supplied; never broadcast to unrelated handoffs.
+                                      (when (and (string? handoff-token) (not (str/blank? handoff-token)))
+                                        (wake-handoff-by-token! handoff-token tok))
                                       (json res 200 {"ok" true "did" did}
                                             (session-cookie tok)))))
                            (.catch (fn [e]
