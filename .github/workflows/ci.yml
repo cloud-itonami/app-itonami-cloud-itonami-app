@@ -118,6 +118,65 @@ jobs:
         # secrets) and fails if it 404s or the bytes drift from sha256.
         run: NBB=$PWD/node_modules/.bin/nbb node --test test/itonami-mcp-ui.test.mjs test/plugin-packaging.test.mjs test/dds-pin.test.mjs
 
+  signin-server-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install babashka (bb) for .cljc reader-conditional check
+        uses: DeLaGuardo/setup-clojure@13
+        with:
+          bb: 1.13.229
+      - name: Install repo-pinned runtime dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Fetch kbb engine and pinned kotoba libraries (sparse)
+        shell: bash
+        run: |
+          set -euo pipefail
+          KOTOBA_SHA=4b2d03ed49fc555b8597d4692837d72b6af4e464
+          git clone --depth 5 https://github.com/kotoba-lang/org-babashka-nbb.git target/kbb-engine
+          git init target/kotoba-libs
+          git -C target/kotoba-libs remote add origin https://github.com/kotoba-lang/kotoba.git
+          git -C target/kotoba-libs sparse-checkout init --cone
+          git -C target/kotoba-libs sparse-checkout set \
+            lib/kotoba.kotobaHir \
+            lib/kotoba.edn \
+            lib/kotoba.coll \
+            lib/kotoba.text \
+            lib/kotoba.webauthn \
+            lib/org.w3.webauthn \
+            lib/org.chainagnostic.cacao \
+            lib/kotoba.shinkansen \
+            lib/kotoba.osaho \
+            lib/org.ietf.cbor \
+            lib/gov.nist.sha2 \
+            lib/kotoba.bytes \
+            lib/kotoba.json \
+            lib/kotoba.error \
+            lib/kotoba.test
+          git -C target/kotoba-libs fetch --filter=blob:none --depth 1 origin "$KOTOBA_SHA"
+          git -C target/kotoba-libs checkout --detach "$KOTOBA_SHA"
+      - name: Verify .cljc Reader Conditionals load cleanly under :clj
+        run: |
+          bb -e '(doseq [f ["src/cloud/itonami/app/signin_server.cljc" "test/signin_server_handoff_nbb.cljc" "test/signin_server_exchange_negcontrols_nbb.cljc"]] (load-file f) (println "CLJ-LOAD-OK" f))'
+      - name: Run signin_server regression and b23-neg-30 exchange negative controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          KLIBS="$PWD/target/kotoba-libs/lib"
+          CP="$PWD/src:$PWD/resources:$PWD/scripts/nbb_compat:$KLIBS/kotoba.kotobaHir/src:$KLIBS/kotoba.edn/src:$KLIBS/kotoba.coll/src:$KLIBS/kotoba.text/src:$KLIBS/kotoba.webauthn/src:$KLIBS/org.w3.webauthn/src:$KLIBS/org.chainagnostic.cacao/src:$KLIBS/kotoba.shinkansen/src:$KLIBS/kotoba.osaho/src:$KLIBS/org.ietf.cbor/src:$KLIBS/gov.nist.sha2/src:$KLIBS/kotoba.bytes/src:$KLIBS/kotoba.json/src:$KLIBS/kotoba.error/src:$KLIBS/kotoba.test/src"
+          NBB_ENGINE="$PWD/target/kbb-engine/cli.js"
+          echo "=== test/signin_server_handoff_nbb.cljc ==="
+          node "$NBB_ENGINE" --config /dev/null --classpath "$CP" test/signin_server_handoff_nbb.cljc
+          echo "=== test/signin_server_exchange_negcontrols_nbb.cljc ==="
+          node "$NBB_ENGINE" --config /dev/null --classpath "$CP" test/signin_server_exchange_negcontrols_nbb.cljc
+          echo "=== test/signin-ux.mjs ==="
+          node test/signin-ux.mjs
+          echo "=== test/cloud/itonami/app/hermes_gateway_test.cljk ==="
+          node "$NBB_ENGINE" --config /dev/null --classpath "$CP:$PWD/test" test/cloud/itonami/app/hermes_gateway_test.cljk
+
   # Smoke-tests the Windows launch path end to end: kbb + engine + guest-wasm
   # server, first-boot health on 1338. This is the run path the resident
   # actually uses since adr-2609112000. The OLD smoke ran the JVM uberjar;

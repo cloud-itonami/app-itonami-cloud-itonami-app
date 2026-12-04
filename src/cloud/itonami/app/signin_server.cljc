@@ -32,22 +32,23 @@
   Session cookie contract follows server.cljk: `cloud_itonami_identity`,
   HttpOnly, SameSite=Strict, value = raw token; store keeps the SHA-256
   digest only."
-  (:require ["node:http" :as http]
-            ["node:child_process" :as cp]
-            ["node:os" :as os]
-            ["node:fs" :as fs]
-            ["node:path" :as path]
-            ["node:crypto" :as crypto]
-            [kotoba.lang.edn :as edn]
-            [kotoba.lang.coll :as set]
-            [kotoba.lang.text :as str]
-            [nbb.core :refer [*file*]]
-            [webauthn.adapters.edge :as edge]
-            [cloud.itonami.app.passkey-options :as options]
-            [cloud.itonami.app.hermes-gateway :as hg]
-            [cloud.itonami.app.hermes-surface :as hs]
-            [shinkansen.locale :as locale]
-            [cloud.itonami.app.kotoba-oracle :as oracle]))
+  #?(:cljs
+     (:require ["node:http" :as http]
+               ["node:child_process" :as cp]
+               ["node:os" :as os]
+               ["node:fs" :as fs]
+               ["node:path" :as path]
+               ["node:crypto" :as crypto]
+               [kotoba.lang.edn :as edn]
+               [kotoba.lang.coll :as set]
+               [kotoba.lang.text :as str]
+               [nbb.core :refer [*file*]]
+               [webauthn.adapters.edge :as edge]
+               [cloud.itonami.app.passkey-options :as options]
+               [cloud.itonami.app.hermes-gateway :as hg]
+               [cloud.itonami.app.hermes-surface :as hs]
+               [shinkansen.locale :as locale]
+               [cloud.itonami.app.kotoba-oracle :as oracle])))
             ;; NOTE: [cloud.itonami.app.web :as web] was required here but
             ;; never used — and web.cljk has top-level (slurp (io/resource …))
             ;; defs (JVM-only) that cannot load on the kbb engine. The page
@@ -56,6 +57,8 @@
             ;; with the require, no fresh start of this server is possible
             ;; on the current engine (0ca6f46, origin-aware loader).
 
+#?(:cljs
+   (do
 ;; The canonical location is src/cloud/itonami/app/ — four levels under
 ;; the app root. The target/signin-server.cljk scratch copy sits two
 ;; levels under; CLOUD_ITONAMI_APP_DIR wins where they differ.
@@ -1773,3 +1776,4 @@
 ;; port, for a test that wants the functions and not a server.
 (when-not (= "1" (some-> js/process.env .-CLOUD_ITONAMI_SIGNIN_NO_LISTEN))
   (-main))
+   ))

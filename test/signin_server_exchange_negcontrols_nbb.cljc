@@ -1,6 +1,7 @@
 ;; Zone B-23 b23-neg-30: signin exchange code negative controls & /api/auth/itonami/link error shape.
 ;;
-;;     kbb --backend sci --classpath "src:resources:scripts/nbb_compat" test/signin_server_exchange_negcontrols_nbb.cljk
+;; Executed in CI by `.github/workflows/ci.yml` (`signin-server-tests`), or locally:
+;;     kbb --backend sci --classpath "src:resources:scripts/nbb_compat:<siblings>" test/signin_server_exchange_negcontrols_nbb.cljc
 ;;
 ;;   0  all checks passed     1  a check failed
 ;;
@@ -12,13 +13,16 @@
 ;; POST /api/auth/itonami/link) against forged/malformed, expired, and reused
 ;; codes/tokens plus positive controls and /api/auth/itonami/link 400 error shape.
 (ns signin-server-exchange-negcontrols-nbb
-  (:require ["node:fs" :as fs]
-            ["node:http" :as http]
-            ["node:os" :as os]
-            ["node:path" :as path]
-            [kotoba.lang.edn :as edn]
-            [kotoba.lang.text :as str]))
+  #?(:cljs
+     (:require ["node:fs" :as fs]
+               ["node:http" :as http]
+               ["node:os" :as os]
+               ["node:path" :as path]
+               [kotoba.lang.edn :as edn]
+               [kotoba.lang.text :as str])))
 
+#?(:cljs
+   (do
 (def dir (fs/mkdtempSync (path/join (os/tmpdir) "signin-negcontrols-")))
 (fs/mkdirSync (path/join dir "data") #js {:recursive true})
 (fs/mkdirSync (path/join dir "resources") #js {:recursive true})
@@ -587,3 +591,4 @@
                      (println (str "SCANNED\t" @http-exchanges "\texchanges"))
                      (println (str "CHECKS " @total-checks " FAILED " @failed-checks))
                      (js/process.exit (if (zero? @failed-checks) 0 1))))))))
+   ))
