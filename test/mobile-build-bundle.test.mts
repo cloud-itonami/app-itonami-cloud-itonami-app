@@ -14,6 +14,7 @@ import {
   buildGuestSource,
   chunkedTable,
   parseLockFile,
+  runBuild,
   validateCommandTables,
 } from "../mobile/scripts/build-bundle.mjs";
 
@@ -220,6 +221,7 @@ function initStubGitRepo(dir: string, files: Record<string, string>): string {
 type CliFixture = {
   rootDir: string;
   mobileDir: string;
+  fixtureScriptPath: string;
   amuRoot: string;
   engineRoot: string;
   compilerMarkerPath: string;
@@ -228,7 +230,8 @@ type CliFixture = {
     lockOverrides?: Partial<{ repository: string; revision: string; sha256: string }>,
   ) => void;
   writeGuestTemplate: (template: string) => void;
-  runCli: () => ReturnType<typeof spawnSync>;
+  runCli: (extraEnv?: Record<string, string>) => ReturnType<typeof spawnSync>;
+  runProgrammatic: (extraEnv?: Record<string, string>) => ReturnType<typeof runBuild>;
 };
 
 function createCliFixture(label: string): CliFixture {
@@ -236,6 +239,7 @@ function createCliFixture(label: string): CliFixture {
   const amuRoot = path.join(rootDir, "amu-stub");
   const engineRoot = path.join(rootDir, "engine-stub");
   const mobileDir = path.join(rootDir, "mobile");
+  const fixtureScriptPath = path.join(mobileDir, "scripts", "build-bundle.mjs");
   const compilerMarkerPath = path.join(rootDir, "compiler-invoked.marker");
 
   const stubAmuScript = [
@@ -260,8 +264,10 @@ function createCliFixture(label: string): CliFixture {
   });
 
   fs.mkdirSync(path.join(mobileDir, "data"), { recursive: true });
+  fs.mkdirSync(path.join(mobileDir, "scripts"), { recursive: true });
   fs.mkdirSync(path.join(mobileDir, "src", "cloud", "itonami", "mobile"), { recursive: true });
   fs.mkdirSync(path.join(mobileDir, "dist"), { recursive: true });
+  fs.copyFileSync(buildScriptPath, fixtureScriptPath);
 
   fs.writeFileSync(path.join(mobileDir, "amu.lock"), `${amuRev}\n`, "utf8");
   fs.writeFileSync(
@@ -309,29 +315,47 @@ function createCliFixture(label: string): CliFixture {
     );
   };
 
-  const runCli = () => {
+  const buildEnv = (extraEnv: Record<string, string> = {}) => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      AMU_ROOT: amuRoot,
+      KBB_ENGINE_ROOT: engineRoot,
+      STUB_COMPILER_MARKER: compilerMarkerPath,
+      ...extraEnv,
+    };
+    if (!("MOBILE_BUNDLE_DIR" in extraEnv)) {
+      delete env.MOBILE_BUNDLE_DIR;
+    }
+    return env;
+  };
+
+  const runCli = (extraEnv: Record<string, string> = {}) => {
     fs.rmSync(compilerMarkerPath, { force: true });
-    return spawnSync(process.execPath, [buildScriptPath], {
+    return spawnSync(process.execPath, [fixtureScriptPath], {
       encoding: "utf8",
-      env: {
-        ...process.env,
-        AMU_ROOT: amuRoot,
-        KBB_ENGINE_ROOT: engineRoot,
-        MOBILE_BUNDLE_DIR: mobileDir,
-        STUB_COMPILER_MARKER: compilerMarkerPath,
-      },
+      env: buildEnv(extraEnv),
+    });
+  };
+
+  const runProgrammatic = (extraEnv: Record<string, string> = {}) => {
+    fs.rmSync(compilerMarkerPath, { force: true });
+    return runBuild({
+      mobileDir,
+      env: buildEnv(extraEnv),
     });
   };
 
   return {
     rootDir,
     mobileDir,
+    fixtureScriptPath,
     amuRoot,
     engineRoot,
     compilerMarkerPath,
     writeCommandTables,
     writeGuestTemplate,
     runCli,
+    runProgrammatic,
   };
 }
 
@@ -515,7 +539,33 @@ test("schema, lock, array-type, and template placeholder guardrails fail closed"
   );
 });
 
-test("CLI subprocess: succeeds cleanly at exact upper boundary (256 entries = 32 chunks) with zero truncation", () => {
+test("programmatic runBuild({ mobileDir, env }): succeeds at 256 boundary and preserves target/amu-mobile on over-limit failure", () => {
+  const fixture = createCliFixture("programmatic-mobile-dir");
+  const boundaryPayload = makeCommandTablesPayload({
+    routes: EXPECTED_ROUTE_COUNT,
+    aliases: MAX_TABLE_ENTRIES,
+    hostSide: MAX_TABLE_ENTRIES,
+  });
+  fixture.writeCommandTables(JSON.stringify(boundaryPayload));
+
+  const built = fixture.runProgrammatic();
+  assert.ok(fs.existsSync(built.generatedSource));
+  assert.ok(fs.existsSync(built.output));
+  assert.ok(fs.existsSync(fixture.compilerMarkerPath), "stub compiler should run for valid boundary build");
+
+  const sentinelDir = path.join(fixture.mobileDir, "target", "amu-mobile");
+  const sentinelPath = path.join(sentinelDir, "preexisting-keep.txt");
+  const sentinelBody = "keep-programmatic-preexisting\n";
+  fs.mkdirSync(sentinelDir, { recursive: true });
+  fs.writeFileSync(sentinelPath, sentinelBody, "utf8");
+
+  fixture.writeCommandTables(JSON.stringify(makeCommandTablesPayload({ routes: 257, aliases: 1, hostSide: 1 })));
+  assert.throws(() => fixture.runProgrammatic(), /"routes".*33 chunks.*MAX_CHUNKS=32/);
+  assert.ok(!fs.existsSync(fixture.compilerMarkerPath), "compiler must not run on over-limit programmatic call");
+  assert.equal(fs.readFileSync(sentinelPath, "utf8"), sentinelBody);
+});
+
+test("CLI subprocess (normal script-relative execution): succeeds cleanly at exact upper boundary (256 entries = 32 chunks) with zero truncation", () => {
   const fixture = createCliFixture("cli-boundary-256");
   const payload = makeCommandTablesPayload({
     routes: EXPECTED_ROUTE_COUNT,
@@ -548,11 +598,65 @@ test("CLI subprocess: succeeds cleanly at exact upper boundary (256 entries = 32
   assert.ok(indexHtml.includes('<script type="module" src="js/main.js"></script>'));
 });
 
-test("CLI subprocess negative controls: over-limit tables (257 and 300 entries) fail closed across routes, aliases, and hostSide", () => {
+test("CLI subprocess negative control: normal CLI ignores MOBILE_BUNDLE_DIR and leaves decoy checkout untouched", () => {
+  const primary = createCliFixture("cli-primary");
+  const decoy = createCliFixture("cli-decoy");
+
+  const primaryPayload = makeCommandTablesPayload({
+    routes: EXPECTED_ROUTE_COUNT,
+    aliases: 3,
+    hostSide: 2,
+  });
+  const decoyPayload = makeCommandTablesPayload({
+    routes: EXPECTED_ROUTE_COUNT,
+    aliases: 1,
+    hostSide: 1,
+  });
+  primary.writeCommandTables(JSON.stringify(primaryPayload));
+  decoy.writeCommandTables(JSON.stringify(decoyPayload));
+
+  const decoyTargetSentinel = path.join(decoy.mobileDir, "target", "amu-mobile", "decoy-target-sentinel.txt");
+  const decoyDistJsSentinel = path.join(decoy.mobileDir, "dist", "js", "decoy-dist-sentinel.js");
+  const decoyRuntimeSentinel = path.join(decoy.mobileDir, "dist", "runtime", "decoy-runtime-sentinel.mjs");
+  fs.mkdirSync(path.dirname(decoyTargetSentinel), { recursive: true });
+  fs.mkdirSync(path.dirname(decoyDistJsSentinel), { recursive: true });
+  fs.mkdirSync(path.dirname(decoyRuntimeSentinel), { recursive: true });
+  fs.writeFileSync(decoyTargetSentinel, "decoy-target-intact\n", "utf8");
+  fs.writeFileSync(decoyDistJsSentinel, "export const decoy = 'intact';\n", "utf8");
+  fs.writeFileSync(decoyRuntimeSentinel, "export const decoyRuntime = true;\n", "utf8");
+
+  const res = primary.runCli({ MOBILE_BUNDLE_DIR: decoy.mobileDir });
+  assert.equal(res.status, 0, `expected exit 0, got ${res.status}\nstderr: ${res.stderr}`);
+  assert.ok(fs.existsSync(primary.compilerMarkerPath), "primary build should have run");
+  assert.ok(!fs.existsSync(decoy.compilerMarkerPath), "decoy build must not run");
+
+  // Primary checkout was built with its own command tables
+  const primaryGenerated = fs.readFileSync(
+    path.join(primary.mobileDir, "target", "amu-mobile", "app.generated.kotoba"),
+    "utf8",
+  );
+  const embedded = extractEmbeddedTables(primaryGenerated);
+  assert.deepEqual(embedded.aliases.entries, primaryPayload.aliases);
+  assert.deepEqual(embedded.hostSide.entries, primaryPayload.hostSide);
+
+  // Decoy checkout's target/amu-mobile, dist/js, and dist/runtime sentinels are completely untouched
+  assert.equal(fs.readFileSync(decoyTargetSentinel, "utf8"), "decoy-target-intact\n");
+  assert.equal(fs.readFileSync(decoyDistJsSentinel, "utf8"), "export const decoy = 'intact';\n");
+  assert.equal(fs.readFileSync(decoyRuntimeSentinel, "utf8"), "export const decoyRuntime = true;\n");
+  assert.ok(!fs.existsSync(path.join(decoy.mobileDir, "target", "amu-mobile", "app.generated.kotoba")));
+});
+
+test("CLI subprocess negative controls: over-limit tables (257 and 300 entries) fail closed across routes, aliases, and hostSide while preserving target/amu-mobile", () => {
   const fixture = createCliFixture("cli-overlimit");
+  const targetDir = path.join(fixture.mobileDir, "target", "amu-mobile");
+  const sentinelPath = path.join(targetDir, "preexisting-keep.txt");
 
   for (const tableKey of ["routes", "aliases", "hostSide"] as const) {
     for (const overCount of [257, 300]) {
+      const sentinelContent = `preserve-target-${tableKey}-${overCount}\n`;
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(sentinelPath, sentinelContent, "utf8");
+
       const expectedChunks = Math.ceil(overCount / CHUNK_ENTRIES);
       const counts = { routes: EXPECTED_ROUTE_COUNT, aliases: 2, hostSide: 2 };
       counts[tableKey] = overCount;
@@ -569,12 +673,22 @@ test("CLI subprocess negative controls: over-limit tables (257 and 300 entries) 
         !fs.existsSync(fixture.compilerMarkerPath),
         `compiler must not run when ${tableKey}=${overCount} exceeds MAX_CHUNKS`,
       );
+      assert.ok(
+        fs.existsSync(sentinelPath),
+        `target/amu-mobile sentinel must survive over-limit rejection for ${tableKey}=${overCount}`,
+      );
+      assert.equal(fs.readFileSync(sentinelPath, "utf8"), sentinelContent);
     }
   }
 });
 
-test("CLI subprocess guardrails: routes.length, sha256 mismatch, non-array tables, and missing placeholder fail closed", () => {
+test("CLI subprocess guardrails: routes.length, sha256 mismatch, non-array tables, and missing placeholder fail closed while preserving target/amu-mobile", () => {
   const fixture = createCliFixture("cli-guardrails");
+  const targetDir = path.join(fixture.mobileDir, "target", "amu-mobile");
+  const sentinelPath = path.join(targetDir, "preexisting-keep.txt");
+  const sentinelContent = "preserve-target-guardrails\n";
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(sentinelPath, sentinelContent, "utf8");
 
   // 1. routes.length !== 211 (210 entries)
   fixture.writeCommandTables(JSON.stringify(makeCommandTablesPayload({ routes: 210, aliases: 1, hostSide: 1 })));
@@ -582,6 +696,7 @@ test("CLI subprocess guardrails: routes.length, sha256 mismatch, non-array table
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /does not match its pinned source schema/);
   assert.ok(!fs.existsSync(fixture.compilerMarkerPath));
+  assert.equal(fs.readFileSync(sentinelPath, "utf8"), sentinelContent);
 
   // 2. sha256 mismatch
   const validRaw = JSON.stringify(makeCommandTablesPayload({ routes: EXPECTED_ROUTE_COUNT, aliases: 1, hostSide: 1 }));
@@ -590,6 +705,7 @@ test("CLI subprocess guardrails: routes.length, sha256 mismatch, non-array table
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /does not match its pinned source schema/);
   assert.ok(!fs.existsSync(fixture.compilerMarkerPath));
+  assert.equal(fs.readFileSync(sentinelPath, "utf8"), sentinelContent);
 
   // 3. non-array aliases and non-array hostSide
   for (const badKey of ["aliases", "hostSide"] as const) {
@@ -600,6 +716,7 @@ test("CLI subprocess guardrails: routes.length, sha256 mismatch, non-array table
     assert.notEqual(res.status, 0);
     assert.match(res.stderr, /does not match its pinned source schema/);
     assert.ok(!fs.existsSync(fixture.compilerMarkerPath));
+    assert.equal(fs.readFileSync(sentinelPath, "utf8"), sentinelContent);
   }
 
   // 4. missing __COMMAND_TABLES__ placeholder
@@ -609,4 +726,5 @@ test("CLI subprocess guardrails: routes.length, sha256 mismatch, non-array table
   assert.notEqual(res.status, 0);
   assert.match(res.stderr, /__COMMAND_TABLES__/);
   assert.ok(!fs.existsSync(fixture.compilerMarkerPath));
+  assert.equal(fs.readFileSync(sentinelPath, "utf8"), sentinelContent);
 });

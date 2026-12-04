@@ -121,7 +121,7 @@ export function buildGuestSource(guestTemplate, commandTables) {
 
 export function runBuild(options = {}) {
   const env = options.env ?? process.env;
-  const here = path.resolve(options.mobileDir ?? env.MOBILE_BUNDLE_DIR ?? defaultHere);
+  const here = path.resolve(options.mobileDir ?? defaultHere);
   const dist = path.join(here, "dist");
   const target = path.join(here, "target", "amu-mobile");
   const expectedRevision = fs.readFileSync(path.join(here, "amu.lock"), "utf8").trim();
