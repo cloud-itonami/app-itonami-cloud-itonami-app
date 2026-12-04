@@ -128,10 +128,10 @@
   (edn/read-string (.readFileSync fs (path/join dir "data" "state.edn") "utf8")))
 
 (defn- spawn-resident!
-  "Start signin_server.cljk on `port`, resolving once it answers /health.
+  "Start signin_server.cljc on `port`, resolving once it answers /health.
   `env-extra` sets the provider variables; the three are cleared otherwise."
   [app-dir port env-extra]
-  (let [server-file (path/resolve "src/cloud/itonami/app/signin_server.cljk")
+  (let [server-file (path/resolve "src/cloud/itonami/app/signin_server.cljc")
         env (js/Object.assign #js {} js/process.env
                               (clj->js (merge {"CLOUD_ITONAMI_APP_DIR" app-dir
                                                "CLOUD_ITONAMI_PORT" (str port)}

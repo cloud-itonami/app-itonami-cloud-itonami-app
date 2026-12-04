@@ -8467,6 +8467,7 @@
     // one file that declares the native surface.
     const nativeSurface = () =>
       new URLSearchParams(location.search).get('surface') === 'native';
+    let activeCentralHandoff = null;
     const claimSession = async (claim, deadline) => {
       // Poll until the person finishes in the system browser. Every refusal
       // comes back as the same {ready?: false} — an early poll, a wrong token
@@ -8488,6 +8489,7 @@
       const previous = button.textContent;
       button.textContent = '準備中…';
       const native = nativeSurface();
+      let handoffClaim = null;
       try {
         const headers = identityState?.['authenticated?']
           ? identityHeaders() : {'Content-Type':'application/json'};
@@ -8502,6 +8504,9 @@
           location.assign(result.url);
           return;
         }
+        handoffClaim = typeof result.handoff === 'string' && result.handoff.trim()
+          ? result.handoff.trim() : null;
+        activeCentralHandoff = handoffClaim;
         // The server opened the URL in the default browser. If it could not,
         // say so and show the link rather than leaving a window that looks
         // like it is doing something.
@@ -8509,7 +8514,7 @@
         $('#identity-status').textContent = result['opened-externally?']
           ? 'ブラウザでサインインを続けてください。完了するとこの画面に戻ります。'
           : 'ブラウザを開けませんでした。次のURLを手動で開いてください: ' + result.url;
-        const claimed = await claimSession(result.handoff, Date.now() + 300000);
+        const claimed = await claimSession(handoffClaim, Date.now() + 300000);
         if (!claimed) {
           throw new Error('サインインが完了しませんでした。もう一度お試しください。');
         }
@@ -8519,6 +8524,10 @@
         button.disabled = false;
         button.textContent = previous;
         $('#identity-status').textContent = error.message;
+      } finally {
+        if (handoffClaim && activeCentralHandoff === handoffClaim) {
+          activeCentralHandoff = null;
+        }
       }
     };
     const renderAuthMethods = (data) => {
@@ -9490,10 +9499,16 @@
     $('#itonami-cloud-link').addEventListener('click', (event) => {
       startCentralAuth(event.currentTarget);
     });
+    const buildLinkPayload = (code, handoff) => (
+      typeof handoff === 'string' && handoff.trim()
+        ? {code, handoff: handoff.trim()}
+        : {code}
+    );
     $('#itonami-link-apply')?.addEventListener('click', async (event) => {
       // Cross-device: redeem the one-time controller-link code the iPhone's
       // connect page shows. Refusals print the server's message; success
-      // re-reads the identity (the server also wakes the pending handoff).
+      // re-reads the identity (the server wakes only this page's active
+      // pending handoff when present, never unrelated pending handoffs).
       const button = event.currentTarget;
       const input = $('#itonami-link-code');
       const code = (input?.value || '').trim();
@@ -9502,7 +9517,11 @@
       button.disabled = true;
       status.textContent = '接続しています…';
       try {
-        const result = await postJSON('/api/auth/itonami/link', {code}, false);
+        const result = await postJSON(
+          '/api/auth/itonami/link',
+          buildLinkPayload(code, activeCentralHandoff),
+          false
+        );
         if (result.ok) {
           status.textContent = '接続しました。(' + (result.did || '').slice(0, 24) + '…)';
           input.value = '';
