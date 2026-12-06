@@ -81,7 +81,7 @@ jobs:
         run: npm ci
       - name: Install the OSDK sub-package
         working-directory: osdk
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
       - name: SDK determinism, types, OSDK tests, conformance
         working-directory: osdk
         run: pnpm run check
