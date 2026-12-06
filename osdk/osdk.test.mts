@@ -223,7 +223,7 @@ test("semantic-view enforces Manimani redaction, human-only approval, and clean 
   assert.equal(screen.pagination.nextCursor, "1");
   assert.equal(screen.items.length, 1);
   assert.equal(ITONAMI_APP_SCREENS[0].statusKey, "screen/status");
-  assert.equal(ITONAMI_APP_SEMANTIC_OPERATIONS.length, 3);
+  assert.equal(ITONAMI_APP_SEMANTIC_OPERATIONS.length, 9);
   const serialized = JSON.stringify(screen);
   assert(!serialized.includes("jp-go-dds") && !serialized.includes("dads-"));
 });

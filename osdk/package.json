@@ -13,7 +13,9 @@
     "check:sdk": "node generate-sdk.mts",
     "check:types": "pnpm run build:sdk && tsc --noEmit",
     "test": "pnpm run build:sdk && node --test osdk.test.mts",
-    "check": "pnpm run check:sdk && pnpm run check:types && node --test osdk.test.mts"
+    "check": "pnpm run check:sdk && pnpm run check:types && node --test osdk.test.mts && pnpm run check:conformance",
+    "check:conformance": "node conformance/ledger.mts && node --test conformance/conformance.test.mts",
+    "ledger:sync": "node conformance/ledger.mts --write"
   },
   "devDependencies": {
     "@osdk/api": "2.95.0",
