@@ -1,3 +1,9 @@
+export { completeWorkItem } from './actions/completeWorkItem.js';
+export { decideWorkItemApproval } from './actions/decideWorkItemApproval.js';
 export { grantItonamiApproval } from './actions/grantItonamiApproval.js';
 export { linkItonamiSession } from './actions/linkItonamiSession.js';
+export { putApprovalPolicy } from './actions/putApprovalPolicy.js';
+export { putWorkItem } from './actions/putWorkItem.js';
+export { recordWorkVerification } from './actions/recordWorkVerification.js';
+export { reviewWorkItem } from './actions/reviewWorkItem.js';
 export { startManimaniRecording } from './actions/startManimaniRecording.js';

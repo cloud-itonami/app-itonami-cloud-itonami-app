@@ -1,6 +1,12 @@
 export type SemanticEffect = "read" | "write" | "irreversible";
 export type ConfirmMode = "none" | "card" | "card+reauth";
 export type ActorKind = "human" | "agent";
+/**
+ * Who the implementation lets through, named after route-scan's gates:
+ * human-passkey = :human (WebAuthn user-verifying session), app-session = :app,
+ * session = :session, public = :none. Spec-only operations have no route yet.
+ */
+export type Authority = "human-passkey" | "app-session" | "session" | "public" | "spec-only";
 
 export interface SemanticOperationSpec {
   readonly opId: string;
@@ -15,6 +21,7 @@ export interface SemanticOperationSpec {
   readonly requiresActorKind: boolean;
   readonly allowedActors: readonly ActorKind[];
   readonly screens: readonly string[];
+  readonly authority: Authority;
 }
 
 export const ITONAMI_APP_SEMANTIC_OPERATIONS = [
@@ -31,6 +38,7 @@ export const ITONAMI_APP_SEMANTIC_OPERATIONS = [
     requiresActorKind: true,
     allowedActors: ["human", "agent"],
     screens: ["itonami.home"],
+    authority: "spec-only",
   },
   {
     opId: "cloud-itonami/itonami/itonami.approval.grant",
@@ -45,6 +53,7 @@ export const ITONAMI_APP_SEMANTIC_OPERATIONS = [
     requiresActorKind: true,
     allowedActors: ["human"],
     screens: ["itonami.home"],
+    authority: "spec-only",
   },
   {
     opId: "cloud-itonami/itonami/manimani.recording.start",
@@ -59,6 +68,97 @@ export const ITONAMI_APP_SEMANTIC_OPERATIONS = [
     requiresActorKind: true,
     allowedActors: ["human", "agent"],
     screens: ["itonami.home"],
+    authority: "spec-only",
+  },
+  {
+    opId: "cloud-itonami/itonami/work.item.put",
+    nounVerb: "work.item.put",
+    summaryJa: "Work Item を登録・更新する（組織の work-governance 管理者）",
+    actionApiName: "put-work-item",
+    targetObjectApiName: "WorkItem",
+    effect: "write",
+    reversible: true,
+    confirmMode: "none",
+    supportsDryRun: true,
+    requiresActorKind: true,
+    allowedActors: ["human", "agent"],
+    screens: ["itonami.work-governance"],
+    authority: "app-session",
+  },
+  {
+    opId: "cloud-itonami/itonami/approval.policy.put",
+    nounVerb: "approval.policy.put",
+    summaryJa: "capability ごとの承認ポリシーを登録・更新する",
+    actionApiName: "put-approval-policy",
+    targetObjectApiName: "ApprovalPolicy",
+    effect: "write",
+    reversible: true,
+    confirmMode: "card",
+    supportsDryRun: true,
+    requiresActorKind: true,
+    allowedActors: ["human", "agent"],
+    screens: ["itonami.work-governance"],
+    authority: "app-session",
+  },
+  {
+    opId: "cloud-itonami/itonami/work.verification.record",
+    nounVerb: "work.verification.record",
+    summaryJa: "Work Item の検証証跡（test / artifact）を記録する",
+    actionApiName: "record-work-verification",
+    targetObjectApiName: "VerificationReceipt",
+    effect: "write",
+    reversible: false,
+    confirmMode: "none",
+    supportsDryRun: true,
+    requiresActorKind: true,
+    allowedActors: ["human", "agent"],
+    screens: ["itonami.work-governance"],
+    authority: "app-session",
+  },
+  {
+    opId: "cloud-itonami/itonami/work.item.complete",
+    nounVerb: "work.item.complete",
+    summaryJa: "必要な検証が揃った Work Item を review から done にする",
+    actionApiName: "complete-work-item",
+    targetObjectApiName: "WorkItem",
+    effect: "write",
+    reversible: false,
+    confirmMode: "card",
+    supportsDryRun: true,
+    requiresActorKind: true,
+    allowedActors: ["human", "agent"],
+    screens: ["itonami.work-governance"],
+    authority: "app-session",
+  },
+  {
+    opId: "cloud-itonami/itonami/work.item.approve",
+    nounVerb: "work.item.approve",
+    summaryJa: "Work Item の承認・却下を Passkey で確定する（人のみ）",
+    actionApiName: "decide-work-item-approval",
+    targetObjectApiName: "ApprovalDecision",
+    effect: "irreversible",
+    reversible: false,
+    confirmMode: "card+reauth",
+    supportsDryRun: false,
+    requiresActorKind: true,
+    allowedActors: ["human"],
+    screens: ["itonami.work-governance"],
+    authority: "human-passkey",
+  },
+  {
+    opId: "cloud-itonami/itonami/work.item.review",
+    nounVerb: "work.item.review",
+    summaryJa: "Work Item のレビュー証跡を Passkey で確定する（人のみ・提出者以外）",
+    actionApiName: "review-work-item",
+    targetObjectApiName: "VerificationReceipt",
+    effect: "irreversible",
+    reversible: false,
+    confirmMode: "card+reauth",
+    supportsDryRun: false,
+    requiresActorKind: true,
+    allowedActors: ["human"],
+    screens: ["itonami.work-governance"],
+    authority: "human-passkey",
   },
 ] as const satisfies readonly SemanticOperationSpec[];
 
@@ -77,7 +177,43 @@ export const ITONAMI_APP_SCREENS = [
     honestDisclosureRequired: true,
     gamenSpecRef: "designs/cloud-itonami-app.json",
   },
+  {
+    screenId: "cloud-itonami/itonami/itonami.work-governance",
+    screenKey: "itonami.work-governance",
+    primaryObjectApiName: "WorkItem",
+    statusKey: "screen/status" as const,
+    supportedOps: [
+      "work.item.put",
+      "approval.policy.put",
+      "work.verification.record",
+      "work.item.complete",
+      "work.item.approve",
+      "work.item.review",
+    ] as const,
+    paginationCursorSupported: false,
+    zeroNetworkSafe: false,
+    i18nLocaleDefault: "ja" as const,
+    honestDisclosureRequired: true,
+    gamenSpecRef: "designs/cloud-itonami-app.json",
+  },
 ] as const;
+
+/**
+ * The WorkItem lifecycle as the spec states it. conformance.test.mts compares
+ * this, edge for edge, with `work-transitions` in work_governance.cljk.
+ */
+export const WORK_ITEM_TRANSITIONS = {
+  backlog: ["cancelled", "ready"],
+  ready: ["cancelled", "held", "leased"],
+  leased: ["cancelled", "failed", "ready", "running"],
+  running: ["cancelled", "done", "failed", "held", "review"],
+  held: ["cancelled", "leased", "ready", "rejected", "running"],
+  review: ["cancelled", "done", "failed", "held"],
+  failed: ["cancelled", "ready"],
+  done: [],
+  rejected: [],
+  cancelled: [],
+} as const satisfies Record<string, readonly string[]>;
 
 export interface SemanticGuardInput {
   nounVerb: ItonamiNounVerb;

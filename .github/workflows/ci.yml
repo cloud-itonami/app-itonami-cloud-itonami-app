@@ -64,6 +64,28 @@ jobs:
             target/amu/browser-host.mjs
           if-no-files-found: error
 
+  # OSDK spec ⇔ implementation conformance (osdk/conformance/README.md).
+  # The ontology is the spec; this fails when it and what src/ serves or
+  # validates disagree, or when a route appears that nobody classified.
+  osdk-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
+      - name: Install nbb host (runs the app's own route-scan)
+        run: npm ci
+      - name: Install the OSDK sub-package
+        working-directory: osdk
+        run: pnpm install --frozen-lockfile
+      - name: SDK determinism, types, OSDK tests, conformance
+        working-directory: osdk
+        run: pnpm run check
+
   secret-scan:
     runs-on: ubuntu-latest
     steps:
