@@ -23,3 +23,14 @@ do not use the owner's keys in design fixtures or bypass operation consent.
 Keep source/CI, preview, physical acceptance and persistent restart evidence
 separate. Include baseline/proposal Figma URLs and before/after screen evidence
 in UI PRs. No automated visual CI gate is currently claimed.
+
+## On-device OSDK host and encrypted pins (2026-12-06)
+
+Owner decision: the Foundry v2 API runs on the device, and yataverse.com stores only ciphertext.
+`osdk/on-device.mts` serves this app's ontology through `@itonami/series-app/osdk-host`
+(cloud-itonami/itonami-lib, pinned by commit SHA in `osdk/package.json`). The official `@osdk/client`
+talks to it over a virtual origin; add-or-modify actions (`put-work-item`, `put-approval-policy`)
+create under the given key or modify the existing object. `pin()` seals the whole store into one
+encrypted pack and uploads it to `https://yataverse.com/awai-drive/v1/packs/<sha256>` through the
+canonical broker (`yataverse.store` / `awai.fs` `upload` and `download`). Nothing ships it yet:
+the app's routes still use their own store, and declaring the broker operations needs owner approval.
