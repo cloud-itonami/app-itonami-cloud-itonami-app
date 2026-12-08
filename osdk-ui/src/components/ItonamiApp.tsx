@@ -121,10 +121,12 @@ const FORMAL_INVARIANTS = [
 
 function SeigaihaLogo() {
   return (
-    <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true" className="brand-mon">
-      <rect x="2" y="2" width="60" height="60" rx="16" fill="#0F172A" stroke="#334155" strokeWidth="2" />
-      <path d="M12 29 C18 20, 26 20, 32 29 C38 38, 46 38, 52 29" fill="none" stroke="#6366F1" strokeWidth="5.5" strokeLinecap="round" />
-      <path d="M12 41 C18 32, 26 32, 32 41 C38 50, 46 50, 52 41" fill="none" stroke="#0284C7" strokeWidth="5.5" strokeLinecap="round" />
+    <svg width="40" height="40" viewBox="0 0 120 120" aria-hidden="true" className="brand-mon">
+      <rect x="2" y="2" width="116" height="116" rx="24" fill="#F7F7F7" stroke="#DBDFD6" strokeWidth="2.5" />
+      <circle cx="60" cy="60" r="45" fill="none" stroke="#1E50A2" strokeWidth="3.2" />
+      <circle cx="60" cy="30" r="3.2" fill="#BC002D" />
+      <path d="M26 57 C36 43, 49 43, 60 57 C71 71, 84 71, 94 57" fill="none" stroke="#6366F1" strokeWidth="7.5" strokeLinecap="round" />
+      <path d="M26 75 C36 61, 49 61, 60 75 C71 89, 84 89, 94 75" fill="none" stroke="#0284C7" strokeWidth="7.5" strokeLinecap="round" />
     </svg>
   );
 }
