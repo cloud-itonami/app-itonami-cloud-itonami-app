@@ -39,8 +39,11 @@ jobs:
         uses: DeLaGuardo/setup-clojure@13
         with:
           bb: 1.13.229
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
       - name: Install nbb host
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Human approval contract (host fixture)
         run: bb scripts/test-human-approval-contract.cljk src/cloud/itonami/app/bots.cljk
       - name: Enterprise sales cost model
@@ -78,7 +81,7 @@ jobs:
         with:
           version: 10.17.1
       - name: Install nbb host (runs the app's own route-scan)
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       - name: Install the OSDK sub-package
         working-directory: osdk
         run: pnpm install --frozen-lockfile --store-dir ~/.pnpm-store
@@ -132,8 +135,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
       - name: Install repo-pinned nbb
-        run: npm ci --no-audit --no-fund
+        run: pnpm install --frozen-lockfile
       - name: Test nbb host entrypoint + plugin packaging
         # test/dds-pin.test.mjs is the AWAI-3015 pin-resolution guard: it
         # fetches mobile/dds.lock's canonical revision from GitHub (no
@@ -153,8 +159,11 @@ jobs:
         uses: DeLaGuardo/setup-clojure@13
         with:
           bb: 1.13.229
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
       - name: Install repo-pinned runtime dependencies
-        run: npm ci --no-audit --no-fund
+        run: pnpm install --frozen-lockfile
       - name: Fetch kbb engine and pinned kotoba libraries (sparse)
         shell: bash
         run: |
@@ -221,8 +230,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
       - name: Install app runtime dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
       # The engine's lib/nbb_deps.js also invokes `bb` on Windows; install it
       # here too so the smoke does not fail on a missing bb.
       # Pinned to 1.13.229 (see the amu-jvm-free-emit note above: the red
