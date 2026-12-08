@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useObservableClient, useOsdkAction, useOsdkObjects } from "@osdk/react";
+import { useAwaiDesignSystem, type AwaiThemeSelection } from "../awai-theme-runtime";
 import {
   ApprovalDecision,
   ApprovalPolicy,
@@ -132,6 +133,7 @@ function SeigaihaLogo() {
 }
 
 export function ItonamiApp({ ontologyRid }: { ontologyRid: string }) {
+  const awaiDs = useAwaiDesignSystem("Asa");
   const [surface, setSurface] = useState<SurfaceId>("agent");
   const [locale, setLocale] = useState<Locale>("ja");
   const [sandboxMode, setSandboxMode] = useState<SandboxMode>("workspace-write");
@@ -389,6 +391,35 @@ export function ItonamiApp({ ontologyRid }: { ontologyRid: string }) {
         </div>
 
         <div className="topbar-actions">
+          <div className="awai-theme-switcher" role="group" aria-label={t("朝・昼・夜テーマ (OSDK)", "Asa / Hiru / Yoru Theme (OSDK)")}>
+            {(
+              [
+                ["Asa", t("朝", "Asa")],
+                ["Hiru", t("昼", "Hiru")],
+                ["Yoru", t("夜", "Yoru")],
+                ["Auto", t("自動", "Auto")],
+              ] as Array<[AwaiThemeSelection, string]>
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className="awai-theme-pill"
+                aria-pressed={awaiDs.selection === mode}
+                onClick={() => awaiDs.setThemeSelection(mode)}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="awai-theme-pill"
+              aria-pressed={awaiDs.motion === "reduced"}
+              title={t("アニメーション軽減 (prefers-reduced-motion)", "Toggle reduced motion")}
+              onClick={awaiDs.toggleReducedMotion}
+            >
+              {awaiDs.motion === "reduced" ? t("静止", "Still") : t("動", "Motion")}
+            </button>
+          </div>
           <button
             type="button"
             className="btn ghost"
