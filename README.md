@@ -1607,6 +1607,8 @@ Default CI gate (no `kbb -M`):
 AMU=<amu launcher> bash scripts/ci-jvm-free-emit
 ```
 
+Headless-Chrome runtime UI tests (offline via `page.route`, set `CHROME_BIN` to override the Chrome binary): `pnpm install && pnpm run build && pnpm run test:browser`.
+
 Leftover JVM suite (not the required path):
 
 ```bash
