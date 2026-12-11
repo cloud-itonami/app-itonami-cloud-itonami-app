@@ -1,0 +1,34 @@
+name: OSDK EDN pilot
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
+      - name: Compare canonical definitions with both retained EDN revisions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: pnpm exec node osdk/edn-pilot/check.mts "$BASE_SHA" "$HEAD_SHA"
+      - name: Install pinned maker
+        run: pnpm --dir osdk install --frozen-lockfile
+      - name: Compile the pilot ontology to IR
+        run: pnpm --dir osdk exec maker -i edn-pilot/ontology.mts -o "$RUNNER_TEMP/edn-pilot.json"
