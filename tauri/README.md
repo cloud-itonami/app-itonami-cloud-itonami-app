@@ -32,7 +32,7 @@ hard API dependency). The build,
 signing, notarization and verification procedure — including what is
 missing on the build host and the requirement that signing material never
 reaches CI — is [`docs/macos-distribution.md`](../docs/macos-distribution.md).
-Verify a built bundle with `scripts/verify-macos-bundle.sh` (default is
+Verify a built bundle with `node scripts/verify-macos-bundle.mts` (default is
 CI mode; `--require-signature` / `--strict` for release judgment).
 Universal builds are blocked on the owner-approved
 `rustup target add x86_64-apple-darwin` and have not been built.

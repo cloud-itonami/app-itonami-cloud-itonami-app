@@ -17,7 +17,7 @@ Run `test/native_resident_smoke.cljk` with the packaged classpath and a fresh
 `-Dcloud.itonami.data-dir=/private/tmp/itonami-native-smoke-NAME`. It requires real
 HTTP responses from the complete server and checks the shared page assets.
 
-`scripts/run-native-resident.sh` takes explicit release, data directory, Java
+`node scripts/run-native-resident.mts` takes explicit release, data directory, Java
 runtime and the existing scoped Murakumo key path. It never loads OpenRouter
 credentials. Disable every non-Murakumo provider in the owner configuration.
 

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "typeRoots": ["./osdk/node_modules/@types"],
+    "types": ["node"]
+  },
+  "include": [
+    "container/assemble-context.mts",
+    "container/entrypoint.mts",
+    "scripts/run-controller.mts",
+    "scripts/run-native-resident.mts",
+    "scripts/verify-macos-bundle.mts",
+    "test/zero-sh-scripts.test.mts"
+  ]
+}

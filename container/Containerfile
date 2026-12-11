@@ -5,13 +5,13 @@
 #   - server = cloud-itonami-app/bin/cloud-itonami-server (kbb host + server_main.wasm guest)
 #   - kbb v2 = kotoba/bin/kbb -> SCI-on-Node engine (org-babashka-nbb), no java in PATH
 #
-# Build context is produced by container/assemble-context.sh (app + cli + the two
+# Build context is produced by container/assemble-context.mts (app + cli + the two
 # kbb engine repos at their sibling layout). The guest wasm artifact is NOT baked
 # here: build it with bin/compile-amu under the compiler pin (compiler-pin.edn)
 # and mount it at /data/guest/server_main.wasm, or extend this file with a
 # builder stage once the amu launcher image exists. See container/README.md.
 
-FROM docker.io/library/node:22-bookworm-slim
+FROM docker.io/library/node:24-bookworm-slim
 
 # openjdk JRE is NOT for the runtime (CLI/server are kbb/Node): it exists solely
 # because nbb -> bb -> tools.deps dependency resolution shells out to `java`
@@ -44,8 +44,8 @@ VOLUME ["/data"]
 # warm the .nbb deps cache at build time so the first run is not a cold resolution
 RUN /opt/itonami/cloud-itonami/cloud-itonami-cli/bin/itonami commands >/dev/null 2>&1 || true
 
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+COPY entrypoint.mts /usr/local/bin/entrypoint.mts
+RUN chmod +x /usr/local/bin/entrypoint.mts
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+ENTRYPOINT ["node", "/usr/local/bin/entrypoint.mts"]
 CMD ["serve"]

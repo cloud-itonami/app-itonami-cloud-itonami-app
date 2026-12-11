@@ -6,7 +6,7 @@ The control process can run on a Murakumo JVM host independently of the operator
 
 Run `python3 scripts/package-controller.py /absolute/new-release-directory` from a checkout with resolved Clojure dependencies. The package carries its ordered classpath, source commit, dirty flag, and SHA-256 file inventory. Missing optional tools.deps resource directories are explicitly recorded. No operator data directory, credential store, or environment is copied. Inspect the manifest before deployment; a dirty package is a staging artifact, not an immutable production release.
 
-Run `run-controller.sh` with a dedicated `CLOUD_ITONAMI_DATA_DIR` and `JAVA_HOME`. Keep HTTP loopback-only and access it over an authenticated private transport. A public hostname needs a separately verified proxy and origin/authentication configuration.
+Run `node run-controller.mts` with a dedicated `CLOUD_ITONAMI_DATA_DIR` and `JAVA_HOME`. Keep HTTP loopback-only and access it over an authenticated private transport. A public hostname needs a separately verified proxy and origin/authentication configuration.
 
 ## Cutover requirements
 
