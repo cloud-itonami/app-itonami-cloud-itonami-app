@@ -88,6 +88,8 @@ jobs:
       - name: SDK determinism, types, OSDK tests, conformance
         working-directory: osdk
         run: pnpm run check
+      - name: Typecheck migrated zero-.sh .mts scripts (AWAI-4352)
+        run: pnpm --dir osdk exec tsc -p ../tsconfig.scripts.json
 
   secret-scan:
     runs-on: ubuntu-latest
@@ -147,6 +149,8 @@ jobs:
         run: NBB=$PWD/node_modules/.bin/nbb node --test test/itonami-mcp-ui.test.mjs test/plugin-packaging.test.mjs test/dds-pin.test.mjs
       - name: Test mobile Amu bundle chunk limits (b32-ci-04)
         run: node --test test/mobile-build-bundle.test.mts
+      - name: Test zero-.sh migrated TypeScript scripts (AWAI-4352)
+        run: node --test test/zero-sh-scripts.test.mts
 
   signin-server-tests:
     runs-on: ubuntu-latest

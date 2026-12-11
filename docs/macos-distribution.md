@@ -150,7 +150,7 @@ Expected results (release judgment):
 - `spctl -a -vv` (`spctl --assess --type execute --verbose=4`): exits 0 with
   `Cloud Itonami.app: accepted` and a `source=Notarized Developer ID` line.
 
-The release decision is `scripts/verify-macos-bundle.sh --require-signature`:
+The release decision is `node scripts/verify-macos-bundle.mts --require-signature`:
 it judges the `.app` and the `.dmg` independently, so one artifact passing
 never masks the other failing. Use `--strict` to additionally require a
 universal `arm64 + x86_64` binary. See the full mode table in
@@ -287,15 +287,15 @@ xcrun stapler staple 'Cloud Itonami.app'
 
 ## Verify a built `.app` and `.dmg`
 
-`scripts/verify-macos-bundle.sh` checks both artifacts independently
+`scripts/verify-macos-bundle.mts` checks both artifacts independently
 (the `.dmg` signature and staple do not follow from the `.app`'s):
 
 ```sh
-scripts/verify-macos-bundle.sh               # auto-discovers the newest bundle (CI mode)
-scripts/verify-macos-bundle.sh --require-signature  # release mode: unsigned/ad-hoc/staple-missing = failure
-scripts/verify-macos-bundle.sh --strict      # require-signature + universal (arm64+x86_64) required
-scripts/verify-macos-bundle.sh --app 'path/to/Cloud Itonami.app' --dmg 'path/to/Cloud-Itonami.dmg'
-scripts/verify-macos-bundle.sh --help        # full flag and mode reference
+node scripts/verify-macos-bundle.mts               # auto-discovers the newest bundle (CI mode)
+node scripts/verify-macos-bundle.mts --require-signature  # release mode: unsigned/ad-hoc/staple-missing = failure
+node scripts/verify-macos-bundle.mts --strict      # require-signature + universal (arm64+x86_64) required
+node scripts/verify-macos-bundle.mts --app 'path/to/Cloud Itonami.app' --dmg 'path/to/Cloud-Itonami.dmg'
+node scripts/verify-macos-bundle.mts --help        # full flag and mode reference
 ```
 
 It validates `CFBundleIdentifier`, `CFBundleShortVersionString` and

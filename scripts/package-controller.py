@@ -58,7 +58,7 @@ for i, source in enumerate(cp):
     entries.append(str(dest))
 if not entries: raise SystemExit('Empty runtime classpath')
 (out / 'classpath.txt').write_text(':'.join(entries))
-shutil.copy2(root / 'scripts' / 'run-controller.sh', out / 'run-controller.sh')
+shutil.copy2(root / 'scripts' / 'run-controller.mts', out / 'run-controller.mts')
 files = {str(f.relative_to(out)): hashlib.sha256(f.read_bytes()).hexdigest()
          for f in out.rglob('*') if f.is_file()}
 (out / 'release.json').write_text(json.dumps({'sourceCommit': subprocess.check_output(

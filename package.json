@@ -5,7 +5,8 @@
   "description": "nbb host adapter for the JVM-free server and MCP run path",
   "scripts": {
     "build": "node scripts/build-osdk-view-browser.mts",
-    "test": "pnpm --dir osdk run check && pnpm --dir osdk-view run check && node --test test/mobile-build-bundle.test.mts && node test/signal_browser_test.js && node test/bots-realtime.js",
+    "check": "pnpm --dir osdk exec tsc -p ../tsconfig.scripts.json && pnpm test",
+    "test": "pnpm --dir osdk run check && pnpm --dir osdk-view run check && node --test test/mobile-build-bundle.test.mts test/zero-sh-scripts.test.mts && node test/signal_browser_test.js && node test/bots-realtime.js",
     "test:browser": "node --test test/*.browser.js"
   },
   "dependencies": {
