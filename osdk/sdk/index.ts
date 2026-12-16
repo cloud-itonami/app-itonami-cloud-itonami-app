@@ -1,27 +1,25 @@
 export {
-  completeWorkItem,
-  decideWorkItemApproval,
-  grantItonamiApproval,
-  linkItonamiSession,
-  putApprovalPolicy,
-  putWorkItem,
-  recordWorkVerification,
-  reviewWorkItem,
-  startManimaniRecording,
+  createSession,
+  finalizeRecording,
+  grantApproval,
+  registerProviderConnection,
+  rotateBotPool,
+  startDurableRun,
 } from './ontology/actions.js';
 export * as $Actions from './ontology/actions.js';
 export {} from './ontology/agents.js';
 export * as $Agents from './ontology/agents.js';
-export {} from './ontology/interfaces.js';
+export { DomainGovernedArtifact } from './ontology/interfaces.js';
 export * as $Interfaces from './ontology/interfaces.js';
 export {
-  ApprovalDecision,
-  ApprovalPolicy,
+  BotPool,
+  DurableRun,
+  RepositoryAnchor,
   ItonamiApproval,
   ItonamiSession,
   ManimaniRecording,
-  VerificationReceipt,
-  WorkItem,
+  SekaiShushuDomain,
+  ProviderConnection,
 } from './ontology/objects.js';
 export * as $Objects from './ontology/objects.js';
 export {} from './ontology/queries.js';
