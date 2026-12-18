@@ -2,6 +2,7 @@ import type { PropertyDef as $PropertyDef } from '@osdk/client';
 import { $osdkMetadata } from '../../OntologyMetadata.js';
 import type { $ExpectedClientVersion } from '../../OntologyMetadata.js';
 import type { ItonamiSession } from './ItonamiSession.js';
+import type { DurableRun } from './DurableRun.js';
 import type {
   PropertyKeys as $PropertyKeys,
   ObjectTypeDefinition as $ObjectTypeDefinition,
@@ -19,14 +20,24 @@ export namespace ItonamiApproval {
   export type PropertyKeys =
     | 'actorKind'
     | 'approvalId'
+    | 'canonicalTargetId'
+    | 'createdAt'
     | 'dataCategories'
-    | 'decidedAt'
     | 'decision'
+    | 'egressPermitted'
     | 'endpointOrigin'
+    | 'executionMode'
+    | 'governanceStatus'
+    | 'ontologyVerificationState'
     | 'operationName'
-    | 'sessionId';
+    | 'repositoryAnchorId'
+    | 'runId'
+    | 'sessionId'
+    | 'updatedAt'
+    | 'validationDigest';
 
   export interface Links {
+    readonly run: $SingleLinkAccessor<DurableRun>;
     readonly session: $SingleLinkAccessor<ItonamiSession>;
   }
 
@@ -46,15 +57,21 @@ export namespace ItonamiApproval {
     /**
      *   property status: active
      *
-     *   display name: 'DataCategories'
+     *   display name: 'CanonicalTargetId'
      */
-    readonly dataCategories: $PropType['string'] | undefined;
+    readonly canonicalTargetId: $PropType['string'] | undefined;
     /**
      *   property status: active
      *
-     *   display name: 'DecidedAt'
+     *   display name: 'CreatedAt'
      */
-    readonly decidedAt: $PropType['timestamp'] | undefined;
+    readonly createdAt: $PropType['timestamp'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'DataCategories'
+     */
+    readonly dataCategories: $PropType['string'] | undefined;
     /**
      *   property status: active
      *
@@ -64,9 +81,33 @@ export namespace ItonamiApproval {
     /**
      *   property status: active
      *
+     *   display name: 'EgressPermitted'
+     */
+    readonly egressPermitted: $PropType['boolean'] | undefined;
+    /**
+     *   property status: active
+     *
      *   display name: 'EndpointOrigin'
      */
     readonly endpointOrigin: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'ExecutionMode'
+     */
+    readonly executionMode: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'GovernanceStatus'
+     */
+    readonly governanceStatus: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'OntologyVerificationState'
+     */
+    readonly ontologyVerificationState: $PropType['string'] | undefined;
     /**
      *   property status: active
      *
@@ -76,9 +117,33 @@ export namespace ItonamiApproval {
     /**
      *   property status: active
      *
+     *   display name: 'RepositoryAnchorId'
+     */
+    readonly repositoryAnchorId: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'RunId'
+     */
+    readonly runId: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
      *   display name: 'SessionId'
      */
     readonly sessionId: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'UpdatedAt'
+     */
+    readonly updatedAt: $PropType['timestamp'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'ValidationDigest'
+     */
+    readonly validationDigest: $PropType['string'] | undefined;
   }
   export type StrictProps = Props;
 
@@ -109,7 +174,7 @@ export interface ItonamiApproval extends $ObjectTypeDefinition {
     strictProps: ItonamiApproval.StrictProps;
     requiredProps: 'approvalId';
     apiName: 'ItonamiApproval';
-    description: undefined;
+    description: 'An explicit authority-bound approval gate for a sensitive operation within a session.';
     displayName: 'Itonami Approval';
     icon: {
       type: 'blueprint';
@@ -117,9 +182,14 @@ export interface ItonamiApproval extends $ObjectTypeDefinition {
       name: 'cube';
     };
     implements: [];
-    interfaceMap: {};
-    inverseInterfaceMap: {};
+    interfaceMap: {
+      'gov.DomainGovernedArtifact': {};
+    };
+    inverseInterfaceMap: {
+      'gov.DomainGovernedArtifact': {};
+    };
     links: {
+      run: $ObjectMetadata.Link<DurableRun, false>;
       session: $ObjectMetadata.Link<ItonamiSession, false>;
     };
     pluralDisplayName: '';
@@ -141,15 +211,21 @@ export interface ItonamiApproval extends $ObjectTypeDefinition {
       /**
        *   property status: active
        *
-       *   display name: 'DataCategories'
+       *   display name: 'CanonicalTargetId'
        */
-      dataCategories: $PropertyDef<'string', 'nullable', 'single'>;
+      canonicalTargetId: $PropertyDef<'string', 'nullable', 'single'>;
       /**
        *   property status: active
        *
-       *   display name: 'DecidedAt'
+       *   display name: 'CreatedAt'
        */
-      decidedAt: $PropertyDef<'timestamp', 'nullable', 'single'>;
+      createdAt: $PropertyDef<'timestamp', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'DataCategories'
+       */
+      dataCategories: $PropertyDef<'string', 'nullable', 'single'>;
       /**
        *   property status: active
        *
@@ -159,9 +235,33 @@ export interface ItonamiApproval extends $ObjectTypeDefinition {
       /**
        *   property status: active
        *
+       *   display name: 'EgressPermitted'
+       */
+      egressPermitted: $PropertyDef<'boolean', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
        *   display name: 'EndpointOrigin'
        */
       endpointOrigin: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'ExecutionMode'
+       */
+      executionMode: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'GovernanceStatus'
+       */
+      governanceStatus: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'OntologyVerificationState'
+       */
+      ontologyVerificationState: $PropertyDef<'string', 'nullable', 'single'>;
       /**
        *   property status: active
        *
@@ -171,13 +271,37 @@ export interface ItonamiApproval extends $ObjectTypeDefinition {
       /**
        *   property status: active
        *
+       *   display name: 'RepositoryAnchorId'
+       */
+      repositoryAnchorId: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'RunId'
+       */
+      runId: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
        *   display name: 'SessionId'
        */
       sessionId: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'UpdatedAt'
+       */
+      updatedAt: $PropertyDef<'timestamp', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'ValidationDigest'
+       */
+      validationDigest: $PropertyDef<'string', 'nullable', 'single'>;
     };
     rid: 'ri.ItonamiApproval';
     status: 'ACTIVE';
-    titleProperty: 'operationName';
+    titleProperty: 'approvalId';
     type: 'object';
     visibility: undefined;
   };

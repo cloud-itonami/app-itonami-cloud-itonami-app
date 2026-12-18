@@ -1,0 +1,142 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-app
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.itonamicloudagentworkspace.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:verification-state :hypothesis)
+  (:as-of "2026-12-16")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-app")
+  (:iri-base "https://itonami.cloud/ns/itonami-cloud-agent-workspace#")
+  (:imports ["lang/ontology-as-code.kotoba" "west-manifest/docs/process-cycle/ontology/oac/governance-core.kotoba" "itonami/ontology/oac-keisan-shushu.kotoba"])
+
+  (class :itonami-cloud-agent-workspace/ItonamiSession
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :hypothesis)
+    (:primary-key :itonami-cloud-agent-workspace/sessionId)
+    (:required [:itonami-cloud-agent-workspace/sessionId :itonami-cloud-agent-workspace/accountDid :itonami-cloud-agent-workspace/deviceId :itonami-cloud-agent-workspace/status :itonami-cloud-agent-workspace/linkedAt :itonami-cloud-agent-workspace/actorKind])
+    (:invariant "A ProviderConnection with reviewed=false must never be linked to a DurableRun.")
+    (:meaning "Enforces that no provider connection inherits authority from another; each must be independently reviewed."))
+
+  (class :itonami-cloud-agent-workspace/ItonamiApproval
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :hypothesis)
+    (:primary-key :itonami-cloud-agent-workspace/approvalId)
+    (:required [:itonami-cloud-agent-workspace/approvalId :itonami-cloud-agent-workspace/sessionId :itonami-cloud-agent-workspace/operationName :itonami-cloud-agent-workspace/endpointOrigin :itonami-cloud-agent-workspace/dataCategories :itonami-cloud-agent-workspace/actorKind :itonami-cloud-agent-workspace/decision :itonami-cloud-agent-workspace/runId])
+    (:invariant "A DurableRun with status=paused must not hold a resident tick that blocks other runs.")
+    (:meaning "Coordinates resumable runs, ensuring a held-resident run does not block the entire workforce."))
+
+  (class :itonami-cloud-agent-workspace/DurableRun
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :hypothesis)
+    (:primary-key :itonami-cloud-agent-workspace/runId)
+    (:required [:itonami-cloud-agent-workspace/runId :itonami-cloud-agent-workspace/goalDescription :itonami-cloud-agent-workspace/status :itonami-cloud-agent-workspace/journalSnapshotCount :itonami-cloud-agent-workspace/startedAt :itonami-cloud-agent-workspace/lastTickAt :itonami-cloud-agent-workspace/turnCeiling])
+    (:invariant "An ItonamiApproval with decision=granted must exist before any operation on the linked session proceeds.")
+    (:meaning "Ensures every sensitive operation passes through an explicit approval before execution."))
+
+  (class :itonami-cloud-agent-workspace/BotPool
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :hypothesis)
+    (:primary-key :itonami-cloud-agent-workspace/poolId)
+    (:required [:itonami-cloud-agent-workspace/poolId :itonami-cloud-agent-workspace/poolName :itonami-cloud-agent-workspace/botCount :itonami-cloud-agent-workspace/pinnedModel :itonami-cloud-agent-workspace/cacheHitRate])
+    (:invariant "DurableRun.journalSnapshotCount must be monotonically non-decreasing.")
+    (:meaning "Models the journal as an increment of one snapshot, not a full state copy."))
+
+  (class :itonami-cloud-agent-workspace/ProviderConnection
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :hypothesis)
+    (:primary-key :itonami-cloud-agent-workspace/connectionId)
+    (:required [:itonami-cloud-agent-workspace/connectionId :itonami-cloud-agent-workspace/providerName :itonami-cloud-agent-workspace/endpointOrigin :itonami-cloud-agent-workspace/reviewed :itonami-cloud-agent-workspace/retryBudget :itonami-cloud-agent-workspace/lastHealthCheckAt :itonami-cloud-agent-workspace/poolId :itonami-cloud-agent-workspace/runId])
+    (:invariant "A BotPool with botCount=0 must have status indicating idle, not rotating.")
+    (:meaning "Guarantees that when bots return to Murakumo main, the pool stops rotating rather than spinning."))
+
+  (class :itonami-cloud-agent-workspace/ManimaniRecording
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :hypothesis)
+    (:primary-key :itonami-cloud-agent-workspace/recordingId)
+    (:required [:itonami-cloud-agent-workspace/recordingId :itonami-cloud-agent-workspace/sessionId :itonami-cloud-agent-workspace/status :itonami-cloud-agent-workspace/credentialRedactionEnabled :itonami-cloud-agent-workspace/actorKind :itonami-cloud-agent-workspace/startedAt])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A credential-redacted session recording for audit and security review purposes."))
+
+  (relation :itonami-cloud-agent-workspace/sessionApprovals
+    (:from :itonami-cloud-agent-workspace/ItonamiSession)
+    (:to :itonami-cloud-agent-workspace/ItonamiApproval)
+    (:foreign-key :itonami-cloud-agent-workspace/sessionId))
+
+  (relation :itonami-cloud-agent-workspace/sessionRecordings
+    (:from :itonami-cloud-agent-workspace/ItonamiSession)
+    (:to :itonami-cloud-agent-workspace/ManimaniRecording)
+    (:foreign-key :itonami-cloud-agent-workspace/sessionId))
+
+  (relation :itonami-cloud-agent-workspace/runApprovals
+    (:from :itonami-cloud-agent-workspace/DurableRun)
+    (:to :itonami-cloud-agent-workspace/ItonamiApproval)
+    (:foreign-key :itonami-cloud-agent-workspace/runId))
+
+  (relation :itonami-cloud-agent-workspace/poolConnections
+    (:from :itonami-cloud-agent-workspace/BotPool)
+    (:to :itonami-cloud-agent-workspace/ProviderConnection)
+    (:foreign-key :itonami-cloud-agent-workspace/poolId))
+
+  (relation :itonami-cloud-agent-workspace/runProviderConnections
+    (:from :itonami-cloud-agent-workspace/DurableRun)
+    (:to :itonami-cloud-agent-workspace/ProviderConnection)
+    (:foreign-key :itonami-cloud-agent-workspace/runId))
+
+  (cross-relation :itonami-cloud-agent-workspace/itonamiCloudAgentWorkspaceToRepositoryAnchor
+    (:from :itonami-cloud-agent-workspace/ItonamiSession)
+    (:target-ontology "west-manifest.governance-core")
+    (:to :gov/RepositoryAnchor)
+    (:foreign-key :itonami-cloud-agent-workspace/repositoryAnchorId))
+
+  (cross-relation :itonami-cloud-agent-workspace/itonamiCloudAgentWorkspaceToCanonicalParent
+    (:from :itonami-cloud-agent-workspace/ItonamiSession)
+    (:target-ontology "itonami.oac.keisan.shushu")
+    (:to :oac/SekaiShushuDomain)
+    (:foreign-key :itonami-cloud-agent-workspace/canonicalTargetId))
+
+  (action :itonami-cloud-agent-workspace/create-session
+    (:target :itonami-cloud-agent-workspace/ItonamiSession)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Establish a new security-first session bound to a DID identity and device."))
+
+  (action :itonami-cloud-agent-workspace/grant-approval
+    (:target :itonami-cloud-agent-workspace/ItonamiApproval)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Record an explicit authority decision on a pending approval gate."))
+
+  (action :itonami-cloud-agent-workspace/start-durable-run
+    (:target :itonami-cloud-agent-workspace/DurableRun)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Initiate a resumable agent run with a durable goal and turn ceiling."))
+
+  (action :itonami-cloud-agent-workspace/register-provider-connection
+    (:target :itonami-cloud-agent-workspace/ProviderConnection)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Register and mark a new external provider connection for security review."))
+
+  (action :itonami-cloud-agent-workspace/finalize-recording
+    (:target :itonami-cloud-agent-workspace/ManimaniRecording)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Finalize a session recording with credential redaction applied."))
+
+  (action :itonami-cloud-agent-workspace/rotate-bot-pool
+    (:target :itonami-cloud-agent-workspace/BotPool)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Trigger a rotation of bots within the pool, re-pinning to the current model."))
+
+)

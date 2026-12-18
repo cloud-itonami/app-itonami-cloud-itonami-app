@@ -1,12 +1,17 @@
 import {
+  type InterfaceType,
+  type ObjectType,
+  OntologyEntityTypeEnum,
   defineCreateObjectAction,
-  defineCreateOrModifyObjectAction,
   defineLink,
-  defineModifyObjectAction,
   defineObject,
+  importOntologyEntity,
+  importSharedPropertyType,
 } from "@osdk/maker";
 
 const str = () => ({ type: "string" as const });
+const int = () => ({ type: "integer" as const });
+const dbl = () => ({ type: "double" as const });
 const bool = () => ({ type: "boolean" as const });
 const ts = () => ({ type: "timestamp" as const });
 
@@ -18,12 +23,115 @@ const oneOf = (values: readonly string[]) => ({
   })),
 });
 
-export const itonamiSession = defineObject({
+const reqStr = () => ({ customParameterType: "string" as const, required: true });
+const reqInt = () => ({ customParameterType: "integer" as const, required: true });
+const reqDbl = () => ({ customParameterType: "double" as const, required: true });
+const reqBool = () => ({ customParameterType: "boolean" as const, required: true });
+const reqTs = () => ({ customParameterType: "timestamp" as const, required: true });
+const reqChoice = (values: readonly string[]) => ({
+  customParameterType: "string" as const,
+  required: true,
+  allowedValues: oneOf(values),
+});
+
+// Canonical SharedPropertyTypes imported from com-junkawasaki/west-manifest governance-core (zero local duplication)
+export const sptValidationDigest = importSharedPropertyType({
+  apiName: "validationDigest",
+  packageName: "gov",
+  typeHint: "string",
+});
+export const sptExecutionMode = importSharedPropertyType({
+  apiName: "executionMode",
+  packageName: "gov",
+  typeHint: "string",
+});
+export const sptEgressPermitted = importSharedPropertyType({
+  apiName: "egressPermitted",
+  packageName: "gov",
+  typeHint: "boolean",
+});
+export const sptGovernanceStatus = importSharedPropertyType({
+  apiName: "governanceStatus",
+  packageName: "gov",
+  typeHint: "string",
+});
+
+// Canonical InterfaceType imported from west-manifest.governance-core
+export const extDomainGovernedArtifact = {
+  __type: OntologyEntityTypeEnum.INTERFACE_TYPE,
+  apiName: "gov.DomainGovernedArtifact",
+  displayMetadata: {
+    displayName: "DomainGovernedArtifact",
+    description: "Canonical governed artifact interface imported from west-manifest governance-core.",
+  },
+  status: { type: "active" as const },
+  extendsInterfaces: [],
+  links: [],
+  propertiesV2: {
+    "gov.validationDigest": { required: true, sharedPropertyType: sptValidationDigest },
+    "gov.executionMode": { required: true, sharedPropertyType: sptExecutionMode },
+    "gov.egressPermitted": { required: true, sharedPropertyType: sptEgressPermitted },
+    "gov.governanceStatus": { required: true, sharedPropertyType: sptGovernanceStatus },
+  },
+  propertiesV3: {
+    "gov.validationDigest": { required: true, sharedPropertyType: sptValidationDigest },
+    "gov.executionMode": { required: true, sharedPropertyType: sptExecutionMode },
+    "gov.egressPermitted": { required: true, sharedPropertyType: sptEgressPermitted },
+    "gov.governanceStatus": { required: true, sharedPropertyType: sptGovernanceStatus },
+  },
+} as const;
+importOntologyEntity(extDomainGovernedArtifact as unknown as Parameters<typeof importOntologyEntity>[0]);
+
+// Canonical parent ObjectTypes imported for cross-ontology defineLink
+export const extRepositoryAnchor = {
+  __type: OntologyEntityTypeEnum.OBJECT_TYPE,
+  apiName: "gov.RepositoryAnchor",
+  displayName: "Repository Anchor",
+  pluralDisplayName: "Repository Anchors",
+  primaryKeyPropertyApiName: "repoId",
+  titlePropertyApiName: "repoId",
+  properties: [
+    { apiName: "repoId", type: "string", displayName: "Repository ID" },
+    { apiName: "org", type: "string", displayName: "Owned Organization" },
+    { apiName: "verificationState", type: "string", displayName: "Verification State" },
+  ],
+} as const;
+importOntologyEntity(extRepositoryAnchor as unknown as Parameters<typeof importOntologyEntity>[0]);
+
+export const extCanonicalParent = {
+  __type: OntologyEntityTypeEnum.OBJECT_TYPE,
+  apiName: "oac.SekaiShushuDomain",
+  displayName: "Sekai Shushu Domain",
+  pluralDisplayName: "Sekai Shushu Domains",
+  primaryKeyPropertyApiName: "domainId",
+  titlePropertyApiName: "domainId",
+  properties: [
+    { apiName: "domainId", type: "string", displayName: "Canonical Parent ID" },
+    { apiName: "canonicalCode", type: "string", displayName: "Canonical Code" },
+  ],
+} as const;
+importOntologyEntity(extCanonicalParent as unknown as Parameters<typeof importOntologyEntity>[0]);
+
+const interfaceMapping = [
+  {
+    implements: extDomainGovernedArtifact as unknown as InterfaceType,
+    propertyMapping: [
+      { interfaceProperty: "gov.validationDigest", mapsTo: "validationDigest" },
+      { interfaceProperty: "gov.executionMode", mapsTo: "executionMode" },
+      { interfaceProperty: "gov.egressPermitted", mapsTo: "egressPermitted" },
+      { interfaceProperty: "gov.governanceStatus", mapsTo: "governanceStatus" },
+    ],
+  },
+];
+
+export const objItonamiSession = defineObject({
   apiName: "ItonamiSession",
   displayName: "Itonami Session",
   pluralDisplayName: "Itonami Sessions",
+  description: "A security-first authenticated session on the Itonami agent-work plane, bound to a DID identity and device.",
   primaryKeyPropertyApiName: "sessionId",
   titlePropertyApiName: "sessionId",
+  implementsInterfaces: interfaceMapping,
   properties: {
     sessionId: str(),
     accountDid: str(),
@@ -31,15 +139,26 @@ export const itonamiSession = defineObject({
     status: str(),
     linkedAt: ts(),
     actorKind: str(),
+    repositoryAnchorId: str(),
+    canonicalTargetId: str(),
+    ontologyVerificationState: str(),
+    validationDigest: { type: "string" as const, sharedPropertyType: sptValidationDigest },
+    executionMode: { type: "string" as const, sharedPropertyType: sptExecutionMode },
+    egressPermitted: { type: "boolean" as const, sharedPropertyType: sptEgressPermitted },
+    governanceStatus: { type: "string" as const, sharedPropertyType: sptGovernanceStatus },
+    createdAt: ts(),
+    updatedAt: ts(),
   },
 });
 
-export const itonamiApproval = defineObject({
+export const objItonamiApproval = defineObject({
   apiName: "ItonamiApproval",
   displayName: "Itonami Approval",
   pluralDisplayName: "Itonami Approvals",
+  description: "An explicit authority-bound approval gate for a sensitive operation within a session.",
   primaryKeyPropertyApiName: "approvalId",
-  titlePropertyApiName: "operationName",
+  titlePropertyApiName: "approvalId",
+  implementsInterfaces: interfaceMapping,
   properties: {
     approvalId: str(),
     sessionId: str(),
@@ -48,16 +167,110 @@ export const itonamiApproval = defineObject({
     dataCategories: str(),
     actorKind: str(),
     decision: str(),
-    decidedAt: ts(),
+    runId: str(),
+    repositoryAnchorId: str(),
+    canonicalTargetId: str(),
+    ontologyVerificationState: str(),
+    validationDigest: { type: "string" as const, sharedPropertyType: sptValidationDigest },
+    executionMode: { type: "string" as const, sharedPropertyType: sptExecutionMode },
+    egressPermitted: { type: "boolean" as const, sharedPropertyType: sptEgressPermitted },
+    governanceStatus: { type: "string" as const, sharedPropertyType: sptGovernanceStatus },
+    createdAt: ts(),
+    updatedAt: ts(),
   },
 });
 
-export const manimaniRecording = defineObject({
+export const objDurableRun = defineObject({
+  apiName: "DurableRun",
+  displayName: "Durable Run",
+  pluralDisplayName: "Durable Runs",
+  description: "A resumable agent run tracked by the durable-goal orchestrator, with journal-based incremental snapshots.",
+  primaryKeyPropertyApiName: "runId",
+  titlePropertyApiName: "runId",
+  implementsInterfaces: interfaceMapping,
+  properties: {
+    runId: str(),
+    goalDescription: str(),
+    status: str(),
+    journalSnapshotCount: int(),
+    startedAt: ts(),
+    lastTickAt: ts(),
+    turnCeiling: int(),
+    repositoryAnchorId: str(),
+    canonicalTargetId: str(),
+    ontologyVerificationState: str(),
+    validationDigest: { type: "string" as const, sharedPropertyType: sptValidationDigest },
+    executionMode: { type: "string" as const, sharedPropertyType: sptExecutionMode },
+    egressPermitted: { type: "boolean" as const, sharedPropertyType: sptEgressPermitted },
+    governanceStatus: { type: "string" as const, sharedPropertyType: sptGovernanceStatus },
+    createdAt: ts(),
+    updatedAt: ts(),
+  },
+});
+
+export const objBotPool = defineObject({
+  apiName: "BotPool",
+  displayName: "Bot Pool",
+  pluralDisplayName: "Bot Pools",
+  description: "A rotating pool of bots pinned to specific models, managed by the Murakumo execution plane.",
+  primaryKeyPropertyApiName: "poolId",
+  titlePropertyApiName: "poolId",
+  implementsInterfaces: interfaceMapping,
+  properties: {
+    poolId: str(),
+    poolName: str(),
+    botCount: int(),
+    pinnedModel: str(),
+    cacheHitRate: dbl(),
+    repositoryAnchorId: str(),
+    canonicalTargetId: str(),
+    ontologyVerificationState: str(),
+    validationDigest: { type: "string" as const, sharedPropertyType: sptValidationDigest },
+    executionMode: { type: "string" as const, sharedPropertyType: sptExecutionMode },
+    egressPermitted: { type: "boolean" as const, sharedPropertyType: sptEgressPermitted },
+    governanceStatus: { type: "string" as const, sharedPropertyType: sptGovernanceStatus },
+    createdAt: ts(),
+    updatedAt: ts(),
+  },
+});
+
+export const objProviderConnection = defineObject({
+  apiName: "ProviderConnection",
+  displayName: "Provider Connection",
+  pluralDisplayName: "Provider Connections",
+  description: "A reviewed connection to an external provider (Murakumo, Kotobase, OpenRouter, etc.) with explicit authority boundaries.",
+  primaryKeyPropertyApiName: "connectionId",
+  titlePropertyApiName: "connectionId",
+  implementsInterfaces: interfaceMapping,
+  properties: {
+    connectionId: str(),
+    providerName: str(),
+    endpointOrigin: str(),
+    reviewed: bool(),
+    retryBudget: int(),
+    lastHealthCheckAt: ts(),
+    poolId: str(),
+    runId: str(),
+    repositoryAnchorId: str(),
+    canonicalTargetId: str(),
+    ontologyVerificationState: str(),
+    validationDigest: { type: "string" as const, sharedPropertyType: sptValidationDigest },
+    executionMode: { type: "string" as const, sharedPropertyType: sptExecutionMode },
+    egressPermitted: { type: "boolean" as const, sharedPropertyType: sptEgressPermitted },
+    governanceStatus: { type: "string" as const, sharedPropertyType: sptGovernanceStatus },
+    createdAt: ts(),
+    updatedAt: ts(),
+  },
+});
+
+export const objManimaniRecording = defineObject({
   apiName: "ManimaniRecording",
   displayName: "Manimani Recording",
   pluralDisplayName: "Manimani Recordings",
+  description: "A credential-redacted session recording for audit and security review purposes.",
   primaryKeyPropertyApiName: "recordingId",
   titlePropertyApiName: "recordingId",
+  implementsInterfaces: interfaceMapping,
   properties: {
     recordingId: str(),
     sessionId: str(),
@@ -65,339 +278,289 @@ export const manimaniRecording = defineObject({
     credentialRedactionEnabled: bool(),
     actorKind: str(),
     startedAt: ts(),
-  },
-});
-
-export const itonamiSessionApprovals = defineLink({
-  apiName: "itonami-session-approvals",
-  one: { object: itonamiSession, metadata: { apiName: "approvals" } },
-  toMany: { object: itonamiApproval, metadata: { apiName: "session" } },
-  manyForeignKeyProperty: "sessionId",
-});
-
-export const itonamiSessionRecordings = defineLink({
-  apiName: "itonami-session-recordings",
-  one: { object: itonamiSession, metadata: { apiName: "recordings" } },
-  toMany: { object: manimaniRecording, metadata: { apiName: "session" } },
-  manyForeignKeyProperty: "sessionId",
-});
-
-export const linkItonamiSession = defineCreateObjectAction({
-  objectType: itonamiSession,
-  apiName: "link-itonami-session",
-  displayName: "セッションを連携する",
-  description: "itonami.session.link → ItonamiSession. Link an Itonami account session to this device.",
-  primaryKeyOption: "userInput",
-  parameterConfiguration: {
-    sessionId: { customParameterType: "string", required: true },
-    accountDid: { customParameterType: "string", required: true },
-    deviceId: { customParameterType: "string", required: true },
-    status: {
-      customParameterType: "string",
-      required: true,
-      allowedValues: oneOf(["linked", "pending"]),
-    },
-    linkedAt: { customParameterType: "timestamp", required: true },
-    actorKind: {
-      customParameterType: "string",
-      required: true,
-      allowedValues: oneOf(["human", "agent"]),
-    },
-  },
-});
-
-export const grantItonamiApproval = defineCreateObjectAction({
-  objectType: itonamiApproval,
-  apiName: "grant-itonami-approval",
-  displayName: "外部操作承認を確定する",
-  description: "itonami.approval.grant → ItonamiApproval. Irreversible human-only operation consent record.",
-  primaryKeyOption: "userInput",
-  parameterConfiguration: {
-    approvalId: { customParameterType: "string", required: true },
-    sessionId: { customParameterType: "string", required: true },
-    operationName: { customParameterType: "string", required: true },
-    endpointOrigin: { customParameterType: "string", required: true },
-    dataCategories: { customParameterType: "string", required: true },
-    actorKind: {
-      customParameterType: "string",
-      required: true,
-      allowedValues: oneOf(["human"]),
-    },
-    decision: {
-      customParameterType: "string",
-      required: true,
-      allowedValues: oneOf(["approved", "denied"]),
-    },
-    decidedAt: { customParameterType: "timestamp", required: true },
-  },
-});
-
-export const startManimaniRecording = defineCreateObjectAction({
-  objectType: manimaniRecording,
-  apiName: "start-manimani-recording",
-  displayName: "Manimani 録画を開始する",
-  description: "manimani.recording.start → ManimaniRecording. Start Manimani capture with credential redaction.",
-  primaryKeyOption: "userInput",
-  parameterConfiguration: {
-    recordingId: { customParameterType: "string", required: true },
-    sessionId: { customParameterType: "string", required: true },
-    status: {
-      customParameterType: "string",
-      required: true,
-      allowedValues: oneOf(["recording", "paused", "stopped"]),
-    },
-    credentialRedactionEnabled: { customParameterType: "boolean", required: true },
-    actorKind: {
-      customParameterType: "string",
-      required: true,
-      allowedValues: oneOf(["human", "agent"]),
-    },
-    startedAt: { customParameterType: "timestamp", required: true },
-  },
-});
-
-// ---------------------------------------------------------------------------
-// Work governance — mirrors src/cloud/itonami/app/work_governance.cljk and
-// work_runtime.cljk as served by /api/work-governance/*. These definitions are
-// not free-standing: conformance/bindings.mts binds every property to the EDN
-// key the implementation reads, and conformance.test.mts fails when the two
-// disagree (statuses, required fields, routes, authority).
-
-const int = () => ({ type: "integer" as const });
-const strList = () => ({ type: "string" as const, array: true });
-
-export const WORK_ITEM_STATUSES = [
-  "backlog",
-  "cancelled",
-  "done",
-  "failed",
-  "held",
-  "leased",
-  "ready",
-  "rejected",
-  "review",
-  "running",
-] as const;
-
-export const VERIFICATION_KINDS = ["artifact", "review", "test"] as const;
-
-export const workItem = defineObject({
-  apiName: "WorkItem",
-  displayName: "Work Item",
-  pluralDisplayName: "Work Items",
-  primaryKeyPropertyApiName: "workItemId",
-  titlePropertyApiName: "title",
-  properties: {
-    workItemId: str(),
-    organization: str(),
-    project: str(),
-    title: str(),
-    capability: str(),
-    yakuwari: str(),
-    contentHash: str(),
-    status: str(),
-    priority: int(),
-    submittedBy: str(),
-    agentRun: str(),
+    repositoryAnchorId: str(),
+    canonicalTargetId: str(),
+    ontologyVerificationState: str(),
+    validationDigest: { type: "string" as const, sharedPropertyType: sptValidationDigest },
+    executionMode: { type: "string" as const, sharedPropertyType: sptExecutionMode },
+    egressPermitted: { type: "boolean" as const, sharedPropertyType: sptEgressPermitted },
+    governanceStatus: { type: "string" as const, sharedPropertyType: sptGovernanceStatus },
     createdAt: ts(),
     updatedAt: ts(),
   },
 });
 
-export const approvalPolicy = defineObject({
-  apiName: "ApprovalPolicy",
-  displayName: "Approval Policy",
-  pluralDisplayName: "Approval Policies",
-  primaryKeyPropertyApiName: "approvalPolicyId",
-  titlePropertyApiName: "capability",
-  properties: {
-    approvalPolicyId: str(),
-    organization: str(),
-    capability: str(),
-    eligibleRoles: strList(),
-    minimum: int(),
-    requiresUserVerification: bool(),
-    separationOfDuties: bool(),
-    rejectionMode: str(),
+export const linkSessionApprovals = defineLink({
+  apiName: "sessionApprovals",
+  one: {
+    object: objItonamiSession,
+    metadata: {
+      apiName: "approvals",
+      displayName: "approvals",
+      pluralDisplayName: "approvals",
+      visibility: "NORMAL",
+    },
   },
-});
-
-export const verificationReceipt = defineObject({
-  apiName: "VerificationReceipt",
-  displayName: "Verification Receipt",
-  pluralDisplayName: "Verification Receipts",
-  primaryKeyPropertyApiName: "receiptId",
-  titlePropertyApiName: "kind",
-  properties: {
-    receiptId: str(),
-    workItem: str(),
-    agentRun: str(),
-    contentHash: str(),
-    kind: str(),
-    evidenceHash: str(),
-    verifier: str(),
-    userVerified: bool(),
+  toMany: {
+    object: objItonamiApproval,
+    metadata: {
+      apiName: "session",
+      displayName: "session",
+      pluralDisplayName: "session",
+      visibility: "NORMAL",
+    },
   },
+  manyForeignKeyProperty: "sessionId",
 });
 
-export const workItemVerifications = defineLink({
-  apiName: "work-item-verifications",
-  one: { object: workItem, metadata: { apiName: "verifications" } },
-  toMany: { object: verificationReceipt, metadata: { apiName: "workItemRef" } },
-  manyForeignKeyProperty: "workItem",
+export const linkSessionRecordings = defineLink({
+  apiName: "sessionRecordings",
+  one: {
+    object: objItonamiSession,
+    metadata: {
+      apiName: "recordings",
+      displayName: "recordings",
+      pluralDisplayName: "recordings",
+      visibility: "NORMAL",
+    },
+  },
+  toMany: {
+    object: objManimaniRecording,
+    metadata: {
+      apiName: "session",
+      displayName: "session",
+      pluralDisplayName: "session",
+      visibility: "NORMAL",
+    },
+  },
+  manyForeignKeyProperty: "sessionId",
 });
 
-// Status-only transitions edit nothing but `status`; the server derives the
-// rest from the ledger, so exposing them as parameters would be a promise the
-// implementation does not keep.
-const NOT_STATUS = [
-  "organization",
-  "project",
-  "title",
-  "capability",
-  "yakuwari",
-  "contentHash",
-  "priority",
-  "submittedBy",
-  "agentRun",
-  "createdAt",
-  "updatedAt",
-];
-
-const required = (customParameterType: "string" | "integer" | "boolean" | "stringList") => ({
-  customParameterType,
-  required: true,
-});
-const optional = (customParameterType: "string" | "integer" | "boolean" | "stringList" | "timestamp") => ({
-  customParameterType,
-  required: false,
+export const linkRunApprovals = defineLink({
+  apiName: "runApprovals",
+  one: {
+    object: objDurableRun,
+    metadata: {
+      apiName: "approvals",
+      displayName: "approvals",
+      pluralDisplayName: "approvals",
+      visibility: "NORMAL",
+    },
+  },
+  toMany: {
+    object: objItonamiApproval,
+    metadata: {
+      apiName: "run",
+      displayName: "run",
+      pluralDisplayName: "run",
+      visibility: "NORMAL",
+    },
+  },
+  manyForeignKeyProperty: "runId",
 });
 
-export const putWorkItem = defineCreateOrModifyObjectAction({
-  objectType: workItem,
-  apiName: "put-work-item",
-  displayName: "Work Item を登録・更新する",
-  description:
-    "work.item.put → WorkItem. POST /api/work-governance/work-items (app session, work-governance/admin role).",
+export const linkPoolConnections = defineLink({
+  apiName: "poolConnections",
+  one: {
+    object: objBotPool,
+    metadata: {
+      apiName: "connections",
+      displayName: "connections",
+      pluralDisplayName: "connections",
+      visibility: "NORMAL",
+    },
+  },
+  toMany: {
+    object: objProviderConnection,
+    metadata: {
+      apiName: "pool",
+      displayName: "pool",
+      pluralDisplayName: "pool",
+      visibility: "NORMAL",
+    },
+  },
+  manyForeignKeyProperty: "poolId",
+});
+
+export const linkRunProviderConnections = defineLink({
+  apiName: "runProviderConnections",
+  one: {
+    object: objDurableRun,
+    metadata: {
+      apiName: "connections",
+      displayName: "connections",
+      pluralDisplayName: "connections",
+      visibility: "NORMAL",
+    },
+  },
+  toMany: {
+    object: objProviderConnection,
+    metadata: {
+      apiName: "run",
+      displayName: "run",
+      pluralDisplayName: "run",
+      visibility: "NORMAL",
+    },
+  },
+  manyForeignKeyProperty: "runId",
+});
+
+export const linkToRepositoryAnchor = defineLink({
+  apiName: "itonamiCloudAgentWorkspaceToRepositoryAnchor",
+  one: {
+    object: extRepositoryAnchor as unknown as ObjectType,
+    metadata: {
+      apiName: "itonamiCloudAgentWorkspaceGovernedRecords",
+      displayName: "itonamiCloudAgentWorkspaceGovernedRecords",
+      pluralDisplayName: "itonamiCloudAgentWorkspaceGovernedRecords",
+      visibility: "NORMAL",
+    },
+  },
+  toMany: {
+    object: objItonamiSession,
+    metadata: {
+      apiName: "repositoryAnchor",
+      displayName: "repositoryAnchor",
+      pluralDisplayName: "repositoryAnchor",
+      visibility: "NORMAL",
+    },
+  },
+  manyForeignKeyProperty: "repositoryAnchorId",
+});
+
+export const linkToCanonicalParent = defineLink({
+  apiName: "itonamiCloudAgentWorkspaceToCanonicalParent",
+  one: {
+    object: extCanonicalParent as unknown as ObjectType,
+    metadata: {
+      apiName: "itonamiCloudAgentWorkspaceDomainItems",
+      displayName: "itonamiCloudAgentWorkspaceDomainItems",
+      pluralDisplayName: "itonamiCloudAgentWorkspaceDomainItems",
+      visibility: "NORMAL",
+    },
+  },
+  toMany: {
+    object: objItonamiSession,
+    metadata: {
+      apiName: "canonicalDomain",
+      displayName: "canonicalDomain",
+      pluralDisplayName: "canonicalDomain",
+      visibility: "NORMAL",
+    },
+  },
+  manyForeignKeyProperty: "canonicalTargetId",
+});
+
+export const actionCreateSession = defineCreateObjectAction({
+  objectType: objItonamiSession,
+  apiName: "create-session",
+  displayName: "Create Session",
+  description: "Establish a new security-first session bound to a DID identity and device.",
+  status: "active",
   parameterConfiguration: {
-    workItemId: required("string"),
-    organization: required("string"),
-    project: required("string"),
-    title: required("string"),
-    capability: required("string"),
-    yakuwari: required("string"),
-    contentHash: required("string"),
-    status: { ...optional("string"), allowedValues: oneOf(WORK_ITEM_STATUSES) },
-    priority: optional("integer"),
-    submittedBy: optional("string"),
-    agentRun: optional("string"),
-    createdAt: optional("timestamp"),
-    updatedAt: optional("timestamp"),
+    sessionId: reqStr(),
+    accountDid: reqStr(),
+    deviceId: reqStr(),
+    status: reqStr(),
+    egressPermitted: reqBool(),
+    executionMode: reqChoice(["VALIDATE_ONLY", "VALIDATE_AND_EXECUTE"]),
+    validationDigest: reqStr(),
+    governanceStatus: reqChoice(["admitted", "passed", "recorded", "blocked"]),
+    createdAt: reqTs(),
   },
 });
 
-export const putApprovalPolicy = defineCreateOrModifyObjectAction({
-  objectType: approvalPolicy,
-  apiName: "put-approval-policy",
-  displayName: "承認ポリシーを登録・更新する",
-  description:
-    "approval.policy.put → ApprovalPolicy. POST /api/work-governance/approval-policies (app session, admin role).",
+export const actionGrantApproval = defineCreateObjectAction({
+  objectType: objItonamiApproval,
+  apiName: "grant-approval",
+  displayName: "Grant Approval",
+  description: "Record an explicit authority decision on a pending approval gate.",
+  status: "active",
   parameterConfiguration: {
-    approvalPolicyId: required("string"),
-    organization: required("string"),
-    capability: required("string"),
-    eligibleRoles: required("stringList"),
-    minimum: optional("integer"),
-    requiresUserVerification: optional("boolean"),
-    separationOfDuties: optional("boolean"),
-    rejectionMode: { ...optional("string"), allowedValues: oneOf(["veto"]) },
+    approvalId: reqStr(),
+    sessionId: reqStr(),
+    operationName: reqStr(),
+    endpointOrigin: reqStr(),
+    egressPermitted: reqBool(),
+    executionMode: reqChoice(["VALIDATE_ONLY", "VALIDATE_AND_EXECUTE"]),
+    validationDigest: reqStr(),
+    governanceStatus: reqChoice(["admitted", "passed", "recorded", "blocked"]),
+    createdAt: reqTs(),
   },
 });
 
-export const recordVerification = defineCreateObjectAction({
-  objectType: verificationReceipt,
-  apiName: "record-work-verification",
-  displayName: "検証証跡を記録する",
-  description:
-    "work.verification.record → VerificationReceipt. POST /api/work-governance/work-items/{work-item}/verifications. Review evidence is refused here; it needs the Passkey review route.",
-  primaryKeyOption: "userInput",
+export const actionStartDurableRun = defineCreateObjectAction({
+  objectType: objDurableRun,
+  apiName: "start-durable-run",
+  displayName: "Start Durable Run",
+  description: "Initiate a resumable agent run with a durable goal and turn ceiling.",
+  status: "active",
   parameterConfiguration: {
-    receiptId: required("string"),
-    workItem: required("string"),
-    agentRun: required("string"),
-    contentHash: required("string"),
-    kind: { ...required("string"), allowedValues: oneOf(VERIFICATION_KINDS) },
-    evidenceHash: required("string"),
-    verifier: required("string"),
-    userVerified: optional("boolean"),
+    runId: reqStr(),
+    goalDescription: reqStr(),
+    status: reqStr(),
+    journalSnapshotCount: reqInt(),
+    egressPermitted: reqBool(),
+    executionMode: reqChoice(["VALIDATE_ONLY", "VALIDATE_AND_EXECUTE"]),
+    validationDigest: reqStr(),
+    governanceStatus: reqChoice(["admitted", "passed", "recorded", "blocked"]),
+    createdAt: reqTs(),
   },
 });
 
-export const completeWorkItem = defineModifyObjectAction({
-  objectType: workItem,
-  apiName: "complete-work-item",
-  displayName: "Work Item を完了にする",
-  description:
-    "work.item.complete → WorkItem review→done. POST /api/work-governance/work-items/{work-item}/complete; refused unless every required verification kind is present for the current content and AgentRun.",
-  excludedProperties: NOT_STATUS,
+export const actionRegisterProviderConnection = defineCreateObjectAction({
+  objectType: objProviderConnection,
+  apiName: "register-provider-connection",
+  displayName: "Register Provider Connection",
+  description: "Register and mark a new external provider connection for security review.",
+  status: "active",
   parameterConfiguration: {
-    status: { ...required("string"), allowedValues: oneOf(["done"]) },
+    connectionId: reqStr(),
+    providerName: reqStr(),
+    endpointOrigin: reqStr(),
+    reviewed: reqBool(),
+    egressPermitted: reqBool(),
+    executionMode: reqChoice(["VALIDATE_ONLY", "VALIDATE_AND_EXECUTE"]),
+    validationDigest: reqStr(),
+    governanceStatus: reqChoice(["admitted", "passed", "recorded", "blocked"]),
+    createdAt: reqTs(),
   },
 });
 
-export const approvalDecision = defineObject({
-  apiName: "ApprovalDecision",
-  displayName: "Approval Decision",
-  pluralDisplayName: "Approval Decisions",
-  primaryKeyPropertyApiName: "decisionId",
-  titlePropertyApiName: "decision",
-  properties: {
-    decisionId: str(),
-    workItem: str(),
-    actor: str(),
-    contentHash: str(),
-    decision: str(),
-    userVerified: bool(),
-    policy: str(),
-  },
-});
-
-export const workItemApprovalDecisions = defineLink({
-  apiName: "work-item-approval-decisions",
-  one: { object: workItem, metadata: { apiName: "approvalDecisions" } },
-  toMany: { object: approvalDecision, metadata: { apiName: "approvedWorkItem" } },
-  manyForeignKeyProperty: "workItem",
-});
-
-// A decision never moves the WorkItem by itself: approval-state folds the
-// content-bound, eligible, user-verified decisions under the policy, and the
-// reconciler routes the item from that fold.
-export const decideWorkItemApproval = defineCreateObjectAction({
-  objectType: approvalDecision,
-  apiName: "decide-work-item-approval",
-  displayName: "Work Item の承認・却下を確定する（Passkey）",
-  description:
-    "work.item.approve → ApprovalDecision. POST …/approve/start then …/approve/finish: a human WebAuthn user-verifying ceremony bound to the item's content hash; no agent or bearer token can produce it.",
-  primaryKeyOption: "autoGenerated",
+export const actionFinalizeRecording = defineCreateObjectAction({
+  objectType: objManimaniRecording,
+  apiName: "finalize-recording",
+  displayName: "Finalize Recording",
+  description: "Finalize a session recording with credential redaction applied.",
+  status: "active",
   parameterConfiguration: {
-    workItem: required("string"),
-    decision: { ...required("string"), allowedValues: oneOf(["approved", "rejected"]) },
+    recordingId: reqStr(),
+    sessionId: reqStr(),
+    status: reqStr(),
+    credentialRedactionEnabled: reqBool(),
+    egressPermitted: reqBool(),
+    executionMode: reqChoice(["VALIDATE_ONLY", "VALIDATE_AND_EXECUTE"]),
+    validationDigest: reqStr(),
+    governanceStatus: reqChoice(["admitted", "passed", "recorded", "blocked"]),
+    createdAt: reqTs(),
   },
-  excludedProperties: ["actor", "contentHash", "userVerified", "policy"],
 });
 
-// Review evidence is a VerificationReceipt of kind `review` that only a
-// user-verified Person who is not the submitter can produce; the item stays in
-// `review` until complete-work-item.
-export const reviewWorkItem = defineCreateObjectAction({
-  objectType: verificationReceipt,
-  apiName: "review-work-item",
-  displayName: "Work Item のレビューを確定する（Passkey）",
-  description:
-    "work.item.review → VerificationReceipt(kind=review). POST …/review/start then …/review/finish: a human WebAuthn ceremony.",
-  primaryKeyOption: "autoGenerated",
+export const actionRotateBotPool = defineCreateObjectAction({
+  objectType: objBotPool,
+  apiName: "rotate-bot-pool",
+  displayName: "Rotate Bot Pool",
+  description: "Trigger a rotation of bots within the pool, re-pinning to the current model.",
+  status: "active",
   parameterConfiguration: {
-    workItem: required("string"),
+    poolId: reqStr(),
+    poolName: reqStr(),
+    botCount: reqInt(),
+    pinnedModel: reqStr(),
+    egressPermitted: reqBool(),
+    executionMode: reqChoice(["VALIDATE_ONLY", "VALIDATE_AND_EXECUTE"]),
+    validationDigest: reqStr(),
+    governanceStatus: reqChoice(["admitted", "passed", "recorded", "blocked"]),
+    createdAt: reqTs(),
   },
-  excludedProperties: ["agentRun", "contentHash", "kind", "evidenceHash", "verifier", "userVerified"],
 });

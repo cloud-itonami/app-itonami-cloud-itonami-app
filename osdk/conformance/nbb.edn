@@ -1,3 +1,0 @@
-;; Stops nbb from walking up to the app's nbb.edn, which resolves every git
-;; dependency through babashka. extract.cljs reads source text only.
-{}

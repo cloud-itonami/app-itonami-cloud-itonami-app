@@ -17,7 +17,21 @@ import type {
 
 export namespace ManimaniRecording {
   export type PropertyKeys =
-    'actorKind' | 'credentialRedactionEnabled' | 'recordingId' | 'sessionId' | 'startedAt' | 'status';
+    | 'actorKind'
+    | 'canonicalTargetId'
+    | 'createdAt'
+    | 'credentialRedactionEnabled'
+    | 'egressPermitted'
+    | 'executionMode'
+    | 'governanceStatus'
+    | 'ontologyVerificationState'
+    | 'recordingId'
+    | 'repositoryAnchorId'
+    | 'sessionId'
+    | 'startedAt'
+    | 'status'
+    | 'updatedAt'
+    | 'validationDigest';
 
   export interface Links {
     readonly session: $SingleLinkAccessor<ItonamiSession>;
@@ -33,15 +47,57 @@ export namespace ManimaniRecording {
     /**
      *   property status: active
      *
+     *   display name: 'CanonicalTargetId'
+     */
+    readonly canonicalTargetId: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'CreatedAt'
+     */
+    readonly createdAt: $PropType['timestamp'] | undefined;
+    /**
+     *   property status: active
+     *
      *   display name: 'CredentialRedactionEnabled'
      */
     readonly credentialRedactionEnabled: $PropType['boolean'] | undefined;
     /**
      *   property status: active
      *
+     *   display name: 'EgressPermitted'
+     */
+    readonly egressPermitted: $PropType['boolean'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'ExecutionMode'
+     */
+    readonly executionMode: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'GovernanceStatus'
+     */
+    readonly governanceStatus: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'OntologyVerificationState'
+     */
+    readonly ontologyVerificationState: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
      *   display name: 'RecordingId'
      */
     readonly recordingId: $PropType['string'];
+    /**
+     *   property status: active
+     *
+     *   display name: 'RepositoryAnchorId'
+     */
+    readonly repositoryAnchorId: $PropType['string'] | undefined;
     /**
      *   property status: active
      *
@@ -60,6 +116,18 @@ export namespace ManimaniRecording {
      *   display name: 'Status'
      */
     readonly status: $PropType['string'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'UpdatedAt'
+     */
+    readonly updatedAt: $PropType['timestamp'] | undefined;
+    /**
+     *   property status: active
+     *
+     *   display name: 'ValidationDigest'
+     */
+    readonly validationDigest: $PropType['string'] | undefined;
   }
   export type StrictProps = Props;
 
@@ -90,7 +158,7 @@ export interface ManimaniRecording extends $ObjectTypeDefinition {
     strictProps: ManimaniRecording.StrictProps;
     requiredProps: 'recordingId';
     apiName: 'ManimaniRecording';
-    description: undefined;
+    description: 'A credential-redacted session recording for audit and security review purposes.';
     displayName: 'Manimani Recording';
     icon: {
       type: 'blueprint';
@@ -98,8 +166,12 @@ export interface ManimaniRecording extends $ObjectTypeDefinition {
       name: 'cube';
     };
     implements: [];
-    interfaceMap: {};
-    inverseInterfaceMap: {};
+    interfaceMap: {
+      'gov.DomainGovernedArtifact': {};
+    };
+    inverseInterfaceMap: {
+      'gov.DomainGovernedArtifact': {};
+    };
     links: {
       session: $ObjectMetadata.Link<ItonamiSession, false>;
     };
@@ -116,15 +188,57 @@ export interface ManimaniRecording extends $ObjectTypeDefinition {
       /**
        *   property status: active
        *
+       *   display name: 'CanonicalTargetId'
+       */
+      canonicalTargetId: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'CreatedAt'
+       */
+      createdAt: $PropertyDef<'timestamp', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
        *   display name: 'CredentialRedactionEnabled'
        */
       credentialRedactionEnabled: $PropertyDef<'boolean', 'nullable', 'single'>;
       /**
        *   property status: active
        *
+       *   display name: 'EgressPermitted'
+       */
+      egressPermitted: $PropertyDef<'boolean', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'ExecutionMode'
+       */
+      executionMode: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'GovernanceStatus'
+       */
+      governanceStatus: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'OntologyVerificationState'
+       */
+      ontologyVerificationState: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
        *   display name: 'RecordingId'
        */
       recordingId: $PropertyDef<'string', 'non-nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'RepositoryAnchorId'
+       */
+      repositoryAnchorId: $PropertyDef<'string', 'nullable', 'single'>;
       /**
        *   property status: active
        *
@@ -143,6 +257,18 @@ export interface ManimaniRecording extends $ObjectTypeDefinition {
        *   display name: 'Status'
        */
       status: $PropertyDef<'string', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'UpdatedAt'
+       */
+      updatedAt: $PropertyDef<'timestamp', 'nullable', 'single'>;
+      /**
+       *   property status: active
+       *
+       *   display name: 'ValidationDigest'
+       */
+      validationDigest: $PropertyDef<'string', 'nullable', 'single'>;
     };
     rid: 'ri.ManimaniRecording';
     status: 'ACTIVE';
