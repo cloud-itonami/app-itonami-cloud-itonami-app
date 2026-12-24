@@ -9,6 +9,7 @@
             [kotoba.lang.edn :as edn]
             [clojure.java.io :as io]
             [kotoba.lang.text :as str]
+            [cloud.itonami.app.authority.transport :as transport]
             [cloud.itonami.app.config :as config])
   (:import [com.sun.net.httpserver HttpHandler HttpServer]
            [java.net InetSocketAddress]
@@ -214,8 +215,12 @@
             (and (= "POST" method) (= "/commit" path))
             (if-not (token-matches?
                      actor-token
-                     (.getFirst (.getRequestHeaders exchange)
-                                "X-Cloud-Itonami-Actor-Token"))
+                     ;; What the app sends to every authority, or the name this
+                     ;; actor used before: the app never sent that one.
+                     (or (.getFirst (.getRequestHeaders exchange)
+                                    (transport/consent-header :payment))
+                         (.getFirst (.getRequestHeaders exchange)
+                                    "X-Cloud-Itonami-Actor-Token")))
               (send-json! exchange 401
                           {:status "held"
                            :refusal {:rule "actor-authentication-failed"}})

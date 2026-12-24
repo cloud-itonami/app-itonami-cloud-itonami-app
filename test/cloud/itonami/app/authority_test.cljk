@@ -210,10 +210,10 @@
 (deftest a-human-can-decline
   (reset-proposals!)
   (let [p (review!)
-        out (authority/reject! session (:id p))]
+        out (authority/reject! (fixture-domain) session (:id p))]
     (is (= :rejected (:status out)))
     (is (authority/terminal? out))
-    (is (thrown? kerror/ExceptionInfo (authority/reject! session (:id p))))))
+    (is (thrown? kerror/ExceptionInfo (authority/reject! (fixture-domain) session (:id p))))))
 
 (deftest proposals-are-scoped-to-their-session
   (reset-proposals!)
