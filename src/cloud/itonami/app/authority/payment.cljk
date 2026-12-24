@@ -75,6 +75,14 @@
       fingerprint (assoc :number-last4 (:last4 fingerprint)
                          :number-digest (:digest fingerprint)))))
 
+(defn- refuse-reserved! [balance outgoing amount-minor currency]
+  (let [free (:amount-minor (funding/after-outgoing balance outgoing))]
+    (when (< free amount-minor)
+      (refuse :payment/funds-reserved
+              (str "ほかの支払いの分を差し引くと残高が不足します: "
+                   (:amount-minor balance) " - " (:funding/amount-minor outgoing)
+                   " = " free " < " amount-minor " " currency)))))
+
 (defn pre-check
   "Deterministic. No clock, no network, no store read -- see the namespace
   docstring for why every fact arrives as an argument.
@@ -87,7 +95,7 @@
   [_configuration _session {:keys [op amount-minor currency payee reference
                                    due-date memo funding-account balance
                                    balance-freshness already-settled?
-                                   scheduled-debit]
+                                   scheduled-debit outgoing]
                             posture' :posture}]
   (when-not (contains? ops op)
     (refuse :payment/op-unsupported (str "未対応の op です: " op)))
@@ -152,6 +160,13 @@
               (str "残高が不足しています: " (:amount-minor balance)
                    " < " amount-minor " " currency)))
 
+    ;; The same balance, less what this app already promised out of it. Stated
+    ;; by the caller for the same reason as the settlement history above.
+    (when-not (= :known (:funding/status outgoing))
+      (refuse :payment/outgoing-unstated
+              "確定済み・承認待ちの支払いの合計が不明なままでは事前検査できません"))
+    (refuse-reserved! balance outgoing amount-minor currency)
+
     ;; The second funds gate, and it looks FORWARD rather than at today. The
     ;; balance can cover this payment and still not survive the card billing
     ;; that is already fixed for next week -- which is the same failure as June
@@ -163,11 +178,12 @@
     (when-not (map? scheduled-debit)
       (refuse :payment/scheduled-debit-unstated
               "引き落とし予定が不明なままでは事前検査できません（不明なら :never-recorded と明示すること）"))
-    (let [available (funding/available balance scheduled-debit)]
+    (let [free (funding/after-outgoing balance outgoing)
+          available (funding/available free scheduled-debit)]
       (when (and available (< available amount-minor))
         (refuse :payment/insufficient-available-funds
                 (str "確定済みの引き落とし予定を差し引くと残高が不足します: "
-                     (:amount-minor balance) " - "
+                     (:amount-minor free) " - "
                      (:funding/amount-minor scheduled-debit) " = " available
                      " < " amount-minor " " currency))))
 
@@ -188,6 +204,8 @@
      :balance-at-review {:amount-minor (:amount-minor balance)
                          :as-of (:as-of balance)
                          :source (:source balance)}
+     :outgoing-at-review {:amount-minor (:funding/amount-minor outgoing)
+                          :proposals (:funding/proposals outgoing)}
      ;; And what was known to be leaving it. `:never-recorded` here is the
      ;; record that the second gate did not run -- without it, a proposal judged
      ;; on the balance alone is indistinguishable from one judged on both.
@@ -196,7 +214,39 @@
       :amount-minor (:funding/amount-minor scheduled-debit)
       :cycles (:funding/cycles scheduled-debit)
       :unreconciled (:funding/unreconciled scheduled-debit)
-      :available-minor (funding/available balance scheduled-debit)}}))
+      :available-minor (funding/available (funding/after-outgoing balance outgoing)
+                                          scheduled-debit)}}))
+
+(defn admit
+  "The funds gate again, against `state` inside the transaction that records the
+  next step. Throws when the account no longer covers this payment.
+
+  `pre-check` reads the store before the proposal is written, so two reviews at
+  the same moment both see an untouched balance. This runs where only one can.
+  At `:commit` it is also the check that a balance has not fallen since the
+  human approved. An old balance is not refused there: it was fresh at review,
+  and a newer one replaces it."
+  [configuration state {:keys [organization-id value]} stage now]
+  (let [{:keys [funding-account-id amount-minor currency reference
+                scheduled-debit-at-review]} value
+        account (get-in state [:funding :accounts funding-account-id])
+        balance (get-in state [:funding :balances funding-account-id])]
+    (when-not (and (= :active (:status account))
+                   (= organization-id (:organization-id account)))
+      (refuse :payment/account-inactive "支払元口座が利用できません"))
+    (when-not (integer? (:amount-minor balance))
+      (refuse :payment/balance-unknown "支払元口座の残高が記録されていません"))
+    (let [outgoing (funding/outgoing balance (vals (get-in state [:authority :proposals]))
+                                     {:organization-id organization-id
+                                      :account-id funding-account-id
+                                      :reference reference
+                                      :stage stage
+                                      :now now
+                                      :max-age-seconds (funding/max-age-seconds configuration)})
+          ;; By the time of a commit the card billing may have left already.
+          scheduled (if (= :commit stage) 0 (or (:amount-minor scheduled-debit-at-review) 0))]
+      (refuse-reserved! (update balance :amount-minor - scheduled)
+                        outgoing amount-minor currency))))
 
 (defn material
   "The consent-bound string. Fixed field order, never a printed map -- a map's
@@ -212,12 +262,10 @@
 
   THE BALANCE IS DELIBERATELY NOT HERE. It is a precondition, not a term of what
   was agreed, and binding it would invalidate a legitimate approval every time an
-  unrelated deposit landed. The cost of leaving it out is stated plainly rather
-  than hidden: the funds gate is evaluated at REVIEW time, so a balance can fall
-  between review and commit and this adapter will not notice. The second gate --
-  the authority's own governor -- is what is expected to see that, and a human
-  reading a committed record must not read it as proof the funds were there when
-  it committed."
+  unrelated deposit landed. The funds gate runs again at approval and at commit
+  instead (`admit`), against the balance recorded by then. That is a figure
+  somebody read off the bank, so a committed record is still no proof that the
+  funds were there."
   [{:keys [op funding-account-id payee reference amount-minor currency due-date
            memo posture]}]
   (str "payment/v1"
@@ -250,6 +298,7 @@
    :authority/context-type #(get ops %)
    :authority/pre-check pre-check
    :authority/material material
+   :authority/admit admit
    :authority/commit! commit-fn})
 
 (defn domain

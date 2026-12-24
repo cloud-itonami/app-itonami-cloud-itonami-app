@@ -211,6 +211,99 @@
     (- (:amount-minor balance) (:funding/amount-minor scheduled))))
 
 ;; ---------------------------------------------------------------------------
+;; payments already promised -- pure
+;; ---------------------------------------------------------------------------
+
+(defn- outcome-unknown?
+  "True when a hand-off may have been recorded although no answer came back. A
+  4xx answer is a definite no; a timeout or a 5xx is not."
+  [proposal]
+  (let [{:keys [rule detail]} (:authority-refusal proposal)
+        status (:status detail)]
+    (and (= :authority-refused (:status proposal))
+         (= :transport-failed rule)
+         (not (and (integer? status) (<= 400 status 499))))))
+
+(defn- in-balance?
+  "True when the bank's own figure already shows this payment: it was stated
+  after the payment was settled and after the day the payment was due. A date
+  that cannot be read does not count as shown."
+  [balance {:keys [committed-at resolved-at value]}]
+  (let [as-of (instant-of (:as-of balance))
+        settled (instant-of (or resolved-at committed-at))
+        due (re-find #"^\d{4}-\d{2}-\d{2}" (str (:due-date value)))]
+    (boolean (and as-of settled
+                  (.isAfter ^Instant as-of ^Instant settled)
+                  (or (nil? due)
+                      (pos? (compare (subs (str as-of) 0 10) due)))))))
+
+(defn outgoing
+  "What the payments of this app will still take out of `balance`. PURE, over
+  the payment proposals of every member of the organization.
+
+  A settlement never changes the recorded balance: the balance is what the bank
+  said, and no money moves here. So a payment has to be subtracted from the
+  moment it is proposed until the bank states a balance that includes it.
+  Before this existed, two invoices could each pass the funds gate although the
+  account covered only one (AWAI-4168).
+
+  A payment counts while it is
+    awaiting a human      until it is as old as a balance may be; one approved
+                          later than that is checked again
+    approved, or pending with the authority
+    handed off without an answer
+    settled               until a balance shows it (`in-balance?`)
+  A rejected or refused one takes nothing.
+
+  Proposals with the same reference are one invoice, and the authority settles
+  it once, so they count once: as settled, or else as the largest. The invoice
+  being decided (`:reference`) is left out for the same reason.
+
+  `:stage :commit` leaves out what was not handed off yet. Otherwise two
+  approved payments would block each other when only one of them fits."
+  [balance proposals {:keys [organization-id account-id reference stage now
+                             max-age-seconds]}]
+  (let [open? (fn [p]
+                (let [created (instant-of (:created-at p))
+                      now' (instant-of now)]
+                  (not (and created now'
+                            (> (.toSeconds (Duration/between created now'))
+                               (long (or max-age-seconds
+                                         default-balance-max-age-seconds)))))))
+        settled? #(or (= :committed (:status %)) (outcome-unknown? %))
+        counts? (fn [p]
+                  (case (:status p)
+                    :awaiting-passkey (and (not= :commit stage) (open? p))
+                    :approved (or (not= :commit stage) (some? (:commit-started-at p)))
+                    :authority-pending true
+                    (settled? p)))
+        ours (->> proposals
+                  (filter #(and (= :payment (:authority %))
+                                (= organization-id (:organization-id %))
+                                (= account-id (get-in % [:value :funding-account-id]))
+                                (integer? (get-in % [:value :amount-minor]))
+                                (not= reference (get-in % [:value :reference]))
+                                (counts? %))))
+        {shown true due false} (group-by #(and (settled? %) (in-balance? balance %)) ours)
+        amount #(get-in % [:value :amount-minor])
+        shown-references (set (map #(get-in % [:value :reference]) shown))
+        invoices (->> due
+                      (remove #(contains? shown-references (get-in % [:value :reference])))
+                      (group-by #(get-in % [:value :reference]))
+                      vals)]
+    {:funding/status :known
+     :funding/amount-minor
+     (reduce + 0 (for [ps invoices]
+                   (apply max (map amount (or (seq (filter #(= :committed (:status %)) ps))
+                                              ps)))))
+     :funding/proposals (vec (sort (map :id (apply concat invoices))))}))
+
+(defn after-outgoing
+  "The balance with the promised payments taken out."
+  [balance outgoing']
+  (update balance :amount-minor - (:funding/amount-minor outgoing')))
+
+;; ---------------------------------------------------------------------------
 ;; store paths
 ;; ---------------------------------------------------------------------------
 
@@ -377,6 +470,13 @@
   (let [b (balance session (:id record))]
     {:account record
      :balance b
+     ;; What this app's own payments will still take out of that balance.
+     :outgoing (when b
+                 (outgoing b (vals (get-in (store/snapshot) [:authority :proposals]))
+                           {:organization-id (:organization-id session)
+                            :account-id (:id record)
+                            :now (store/now)
+                            :max-age-seconds (max-age-seconds configuration)}))
      :freshness (freshness b (store/now) (max-age-seconds configuration))}))
 
 (defn snapshot

@@ -48,6 +48,7 @@
             [cloud.itonami.app.store :as store])
   (:import
            [java.security MessageDigest]
+           [java.time Duration Instant]
            [java.util Base64 UUID]))
 
 (def schema "cloud.itonami.app.authority.v1")
@@ -69,12 +70,19 @@
 ;;    :authority/context-type (fn [op] kw)          ; typed Passkey context
 ;;    :authority/pre-check    (fn [config session request] proposal-value)
 ;;    :authority/material     (fn [proposal-value] "stable string")
-;;    :authority/commit!      (fn [config session proposal] result)}
+;;    :authority/commit!      (fn [config session proposal] result)
+;;    :authority/admit        (fn [config state proposal stage now])} ; optional
 ;;
 ;; :authority/pre-check MUST be deterministic: no model, no network, no clock
 ;; beyond the store's own recorded state. It either returns the proposal value or
 ;; throws ex-info with a `:type`. Anything requiring judgement or law belongs to
 ;; the actor's Governor, not here.
+;;
+;; :authority/admit is for a domain whose proposals share something finite, such
+;; as the money in one account. It runs INSIDE the store transaction that records
+;; a step (:review, :approve, :commit), sees the other proposals as they are at
+;; that moment, and throws to refuse. The pre-check cannot do this: it reads the
+;; store before the proposal is written, so two at once both pass it.
 ;;
 ;; :authority/commit! returns {:authority/ok? true :authority/record m} or
 ;; {:authority/ok? false :authority/refusal m}.
@@ -133,20 +141,49 @@
   [proposal-id]
   (get-in (store/snapshot) (proposal-path proposal-id)))
 
+(defn- require-owned! [session p allowed]
+  (when-not (and p
+                 (= (:user-id session) (:user-id p))
+                 (contains? allowed (:status p)))
+    (throw (ex-info "authority proposal not found in the expected state"
+                    {:type :authority/proposal-not-found
+                     :expected (if (= 1 (count allowed)) (first allowed) allowed)
+                     :actual (:status p)})))
+  p)
+
 (defn- owned-proposal!
   "The proposal, asserted to belong to this session and to be in `expected`
   status. Refuses rather than returning nil, so no caller can proceed on a
   proposal it does not own."
   [session proposal-id expected]
-  (let [p (proposal proposal-id)]
-    (when-not (and p
-                   (= (:user-id session) (:user-id p))
-                   (= expected (:status p)))
-      (throw (ex-info "authority proposal not found in the expected state"
-                      {:type :authority/proposal-not-found
-                       :expected expected
-                       :actual (:status p)})))
-    p))
+  (require-owned! session (proposal proposal-id) #{expected}))
+
+(defn- admit! [domain configuration state p stage now]
+  (when-let [admit (:authority/admit domain)]
+    (admit configuration state p stage now)))
+
+(def commit-lease-seconds
+  "How long a commit under way keeps others out. Longer than the hand-off's own
+  timeout; after that the attempt is taken for dead and may be repeated, which
+  the authority answers with the same record."
+  60)
+
+(defn- commit-under-way? [p now]
+  (when-let [started (:commit-started-at p)]
+    (< (.toSeconds (Duration/between (Instant/parse started) (Instant/parse now)))
+       commit-lease-seconds)))
+
+(defn- advance!
+  "Move an owned proposal on, in one transaction: it is read, checked and
+  written while no other step can run. `f` gets the state and the proposal and
+  returns the new proposal, or throws and nothing is written."
+  [session proposal-id allowed f]
+  (let [path (proposal-path proposal-id)]
+    (get-in (store/transact!
+             (fn [state]
+               (assoc-in state path
+                         (f state (require-owned! session (get-in state path) allowed)))))
+            path)))
 
 (defn review!
   "Run the domain's deterministic pre-check and record a proposal awaiting
@@ -174,7 +211,9 @@
            :user-id       (:user-id session)
            :organization-id (:organization-id session)
            :created-at    (store/now)}]
-    (store/transact! assoc-in (proposal-path id) p)
+    (store/transact! (fn [state]
+                       (admit! domain configuration state p :review (:created-at p))
+                       (assoc-in state (proposal-path id) p)))
     (dissoc p :user-id :organization-id)))
 
 ;; ---------------------------------------------------------------------------
@@ -298,28 +337,44 @@
         (throw (ex-info "この authenticator ではこの authority を承認できません"
                         {:type :authority/credential-not-accepted
                          :issues credential-issues}))))
-    (let [approved (assoc p
-                          :status :approved
-                          :approved-at (store/now)
-                          :passkey-credential-id (:credential-id result)
-                          ;; Recorded on the proposal so a reader can see what
-                          ;; kind of authenticator approved it, without having
-                          ;; to go and re-grade the credential later.
-                          :passkey-assurance
-                          (:passkey/assurance
-                           (assurance/assurance
-                            (get-in (store/snapshot)
-                                    [:identity :passkeys (:credential-id result)]))))]
-      (store/transact! assoc-in (proposal-path proposal-id) approved)
+    (let [now (store/now)
+          approved
+          (advance! session proposal-id #{:awaiting-passkey}
+                    (fn [state current]
+                      ;; The assertion was matched against `p`; what is written
+                      ;; must still be that content.
+                      (when-not (= (:digest p) (:digest current))
+                        (throw (ex-info "Passkey approval does not match this proposal"
+                                        {:type :authority/approval-mismatch
+                                         :issues [:context/digest-mismatch]})))
+                      (admit! domain configuration state current :approve now)
+                      (assoc current
+                             :status :approved
+                             :approved-at now
+                             :passkey-credential-id (:credential-id result)
+                             ;; Recorded on the proposal so a reader can see what
+                             ;; kind of authenticator approved it, without having
+                             ;; to go and re-grade the credential later.
+                             :passkey-assurance
+                             (:passkey/assurance
+                              (assurance/assurance
+                               (get-in state [:identity :passkeys
+                                              (:credential-id result)]))))))]
       (dissoc approved :user-id :organization-id))))
 
 (defn reject!
-  "Record that the human declined. Terminal."
+  "Record that the human declined, or took back an approval nobody acted on yet.
+  Terminal. Once a commit has started it is too late: the authority may already
+  hold the record."
   [session proposal-id]
-  (let [p (owned-proposal! session proposal-id :awaiting-passkey)
-        rejected (assoc p :status :rejected :rejected-at (store/now))]
-    (store/transact! assoc-in (proposal-path proposal-id) rejected)
-    (dissoc rejected :user-id :organization-id)))
+  (let [now (store/now)]
+    (dissoc (advance! session proposal-id #{:awaiting-passkey :approved}
+                      (fn [_ p]
+                        (when (:commit-started-at p)
+                          (throw (ex-info "この提案はすでに authority へ送られています"
+                                          {:type :authority/commit-in-progress})))
+                        (assoc p :status :rejected :rejected-at now)))
+            :user-id :organization-id)))
 
 ;; ---------------------------------------------------------------------------
 ;; Stage 4 -- hand to the authority
@@ -337,7 +392,14 @@
   Every authority in this fleet is propose-only today, so it does not mean a card
   was issued, a profile downloaded, or a call answered."
   [domain configuration session proposal-id]
-  (let [p (owned-proposal! session proposal-id :approved)
+  (let [started (store/now)
+        p (advance! session proposal-id #{:approved}
+                    (fn [state p]
+                      (when (commit-under-way? p started)
+                        (throw (ex-info "この提案は authority へ送信中です"
+                                        {:type :authority/commit-in-progress})))
+                      (admit! domain configuration state p :commit started)
+                      (assoc p :commit-started-at started)))
         outcome ((require-fn domain :authority/commit!) configuration session p)
         final (assoc p :committed-at (store/now))
         final (cond
