@@ -9,6 +9,7 @@
         "pnpm install --frozen-lockfile",
         "pnpm --dir osdk install --frozen-lockfile",
         "d=.awai-ci/kotoba; git init -q $d && git -C $d remote add origin https://github.com/kotoba-lang/kotoba.git && git -C $d sparse-checkout set --no-cone '/lib/kotoba.kotobaHir/' '/lib/kotoba.edn/' '/lib/kotoba.coll/' '/lib/kotoba.text/' '/lib/kotoba.webauthn/' '/lib/org.w3.webauthn/' '/lib/org.chainagnostic.cacao/' '/lib/kotoba.shinkansen/' '/lib/kotoba.osaho/' '/lib/org.ietf.cbor/' '/lib/gov.nist.sha2/' '/lib/kotoba.bytes/' '/lib/kotoba.json/' '/lib/kotoba.error/' '/lib/kotoba.test/' '/lib/kotoba.spec/' && git -C $d fetch -q --depth 1 --filter=blob:none origin 4b2d03ed49fc555b8597d4692837d72b6af4e464 && git -C $d checkout -q FETCH_HEAD",
+        "mkdir -p .awai-ci/deb && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zip/zip_3.0-15+deb13u1_amd64.deb' && echo '35b7ee1f2afbced2c356d5f7486ff5a05a961628fe7c7f08c582b6b2843e6489  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb",
         "node --test test/dds-pin.test.mjs"
       ],
       "steps": [
@@ -35,7 +36,7 @@
         },
         {
           "id": "host-ui-packaging",
-          "run": "NBB=$PWD/node_modules/.bin/nbb pnpm run test:host"
+          "run": "export PATH=$PATH:$PWD/.awai-ci/deb/usr/bin; NBB=$PWD/node_modules/.bin/nbb pnpm run test:host"
         },
         {
           "id": "mobile-bundle-and-scripts",
