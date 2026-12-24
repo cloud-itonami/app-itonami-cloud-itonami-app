@@ -236,6 +236,7 @@
             [cloud.itonami.app.fleet-test]
             [cloud.itonami.app.folder-sync-test]
             [cloud.itonami.app.gc-test]
+            [cloud.itonami.app.gc-retention-test]
             [cloud.itonami.app.operator-test]
             [cloud.itonami.app.funding-test]
             [cloud.itonami.app.mcp-test]
@@ -252,6 +253,7 @@
             [cloud.itonami.app.pageview-test]
             [cloud.itonami.app.passkey-test]
             [cloud.itonami.app.payment-settlement-actor-test]
+            [cloud.itonami.app.payment-integration-test]
             [cloud.itonami.app.payment-tools-test]
             [cloud.itonami.app.paypay-bank-test]
             [cloud.itonami.app.storj-node-test]
@@ -470,6 +472,7 @@
     cloud.itonami.app.fleet-test
     cloud.itonami.app.folder-sync-test
     cloud.itonami.app.gc-test
+    cloud.itonami.app.gc-retention-test
     cloud.itonami.app.operator-test
     cloud.itonami.app.funding-test
     cloud.itonami.app.mcp-test
@@ -486,6 +489,7 @@
     cloud.itonami.app.pageview-test
     cloud.itonami.app.passkey-test
     cloud.itonami.app.payment-settlement-actor-test
+    cloud.itonami.app.payment-integration-test
     cloud.itonami.app.mailbox-test
     cloud.itonami.app.mailbox-http-test
     cloud.itonami.app.mail-sync-test
