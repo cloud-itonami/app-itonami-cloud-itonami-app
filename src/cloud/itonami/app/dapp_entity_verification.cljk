@@ -1,0 +1,272 @@
+(ns cloud.itonami.app.dapp-entity-verification
+  "Does the publisher of a dapp exist? (ADR-0144 tier `entity-verified`, AWAI-393)
+
+  Pure: no request leaves from here. The caller looks a source up after its own
+  operation-specific approval and stores what came back, with that approval, at
+  [:trust :entity-verification principal-id]. `assess` reads only that record,
+  every time a listing is shown, so there is no stored badge that can outlive
+  its evidence. Anything missing, unreadable or stale is a reason to refuse.
+
+  `impersonation-findings` is for the reviewer: it names what looks copied and
+  never decides by itself."
+  (:require [clojure.set :as set]
+            [kotoba.lang.text :as str]
+            [cloud.itonami.app.dapp-publish-gate :as gate])
+  (:import [java.lang Character$UnicodeScript]
+           [java.net IDN]
+           [java.text Normalizer Normalizer$Form]
+           [java.time Duration Instant]))
+
+(def policy
+  "Chosen values, not measured ones. Days until a lookup must be repeated."
+  {:id "itonami-entity-verification.v1"
+   :recheck-days {:lei 30 :registry 90 :contact 30}
+   ;; an approval is for one operation, made just before it
+   :approval-minutes 30
+   :clone-share 0.5})
+
+(defn- text? [value] (and (string? value) (not (str/blank? value))))
+
+(defn- plus [instant ^Duration duration]
+  (try (str (.plus (Instant/parse instant) duration))
+       (catch Exception _ nil)))
+
+(defn- before? [a b] (= :before (gate/instant-order a b)))
+(defn- not-after? [a b] (contains? #{:before :same} (gate/instant-order a b)))
+
+(defn normal
+  "A name or an address as it is compared: width, case, spaces and punctuation
+  do not count. A different spelling does; it needs its own registered name."
+  [value]
+  (-> (Normalizer/normalize (str value) Normalizer$Form/NFKC)
+      str/lower
+      (.replaceAll "[\\s\\p{Punct}\\p{IsPunctuation}]" "")))
+
+(defn- same-text? [a b]
+  (and (text? a) (text? b) (not= "" (normal a)) (= (normal a) (normal b))))
+
+(defn lei-valid?
+  "ISO 17442: 18 letters or digits, then two check digits (MOD 97-10)."
+  [lei]
+  (boolean
+   (and (string? lei)
+        (re-matches #"[0-9A-Z]{18}[0-9]{2}" lei)
+        (= 1 (reduce (fn [rest c]
+                       (let [d (Character/digit ^char c 36)]
+                         (mod (+ (* rest (if (< d 10) 10 100)) d) 97)))
+                     0 lei)))))
+
+;; ─── one lookup ───────────────────────────────────────────────────────
+
+(defn- approval-reason
+  "Every outside lookup carries the approval it was made under."
+  [{:keys [approval checked-at]}]
+  (let [{:keys [id service operation data-categories approved-at]} approval]
+    (cond
+      (not (and (text? id) (text? service) (text? operation)
+                (seq data-categories) (text? approved-at)))
+      :approval-missing
+      (not (and (not-after? approved-at checked-at)
+                (some->> (plus approved-at (Duration/ofMinutes (:approval-minutes policy)))
+                         (not-after? checked-at))))
+      :approval-not-for-this-lookup)))
+
+(defn- lookup-check
+  "[reasons valid-until] of a stored lookup of `kind`."
+  [kind record now]
+  (if-not (map? record)
+    [[(keyword (name kind) "missing")] nil]
+    (let [until (plus (:checked-at record)
+                      (Duration/ofDays (get-in policy [:recheck-days kind])))
+          approval (approval-reason record)]
+      [(cond-> []
+         (or (nil? until) (not (not-after? (:checked-at record) now)))
+         (conj (keyword (name kind) "time-unreadable"))
+         (and until (not (before? now until))) (conj (keyword (name kind) "recheck-due"))
+         approval (conj (keyword (name kind) (name approval))))
+       until])))
+
+(defn- company-checks [{:keys [subject lei registry]} now]
+  (let [[lei-reasons lei-until] (lookup-check :lei lei now)
+        [reg-reasons reg-until] (lookup-check :registry registry now)
+        named? (fn [record] (some #(same-text? (:name subject) %)
+                                  (cons (:name record) (:other-names record))))]
+    {:reasons
+     (cond-> (into lei-reasons reg-reasons)
+       (and lei (not (lei-valid? (:lei lei)))) (conj :lei/malformed)
+       (and lei (not= "ISSUED" (:registration-status lei))) (conj :lei/lapsed)
+       (and lei (not= "ACTIVE" (:entity-status lei))) (conj :lei/entity-inactive)
+       (and lei (not (before? now (:renewal-by lei)))) (conj :lei/renewal-overdue)
+       (and lei (not (named? lei))) (conj :lei/name-differs)
+       (and registry (not (text? (:id registry)))) (conj :registry/id-missing)
+       (and registry (not= "active" (:status registry))) (conj :registry/closed)
+       ;; the LEI names the registry entry it belongs to
+       (and lei registry (not (same-text? (:registry-id lei) (:id registry))))
+       (conj :lei/other-registry-entry)
+       (and registry (not (named? registry))) (conj :registry/name-differs)
+       (and registry (not (same-text? (:address subject) (:address registry))))
+       (conj :registry/address-differs)
+       (and registry (not-any? #(same-text? (:representative subject) %)
+                               (:representatives registry)))
+       (conj :registry/representative-differs))
+     :limits [lei-until (:renewal-by lei) reg-until]
+     :basis ["lei" "registry"]}))
+
+(defn- person-checks [{:keys [person]} now]
+  (let [{:keys [record-id status kyc]} person]
+    {:reasons (cond-> []
+                (not (text? record-id)) (conj :person/record-missing)
+                (not= "active" status) (conj :person/record-inactive)
+                (not (text? (:id kyc))) (conj :person/kyc-missing)
+                (not (and (text? record-id) (= record-id (:record-id kyc))))
+                (conj :person/kyc-for-other-record)
+                (not (before? now (:valid-until kyc))) (conj :person/kyc-expired))
+     :limits [(:valid-until kyc)]
+     :basis ["person-record" "identity-check"]}))
+
+(defn- contact-check [subject now {:keys [kind host] :as contact}]
+  (let [[reasons until] (lookup-check :contact contact now)]
+    {:reasons (cond-> reasons
+                (not (contains? #{"dns-txt" "mail-challenge"} kind)) (conj :contact/kind-unknown)
+                (not (and (text? host) (some #{(str/lower host)}
+                                             (map str/lower (filter string? (:hosts subject))))))
+                (conj :contact/host-not-declared)
+                (not= true (:challenge-matched? contact)) (conj :contact/challenge-failed))
+     :until until}))
+
+(defn- earliest [instants]
+  (reduce (fn [a b] (if (before? b a) b a)) instants))
+
+(defn assess
+  "{:verified? :reasons :valid-until :basis} for one stored evidence record.
+
+  Verified means: a company with a valid LEI and a live registry entry that
+  agree on name, address and representative, or a person whose existence record
+  is the one the identity check was made on; and, for both, one contact proof
+  for a host the publisher declared. `:valid-until` is the earliest limit."
+  [{:keys [subject contacts revoked? lei registry] :as evidence} now]
+  (let [kind (:kind subject)
+        {:keys [reasons limits basis]}
+        (case kind
+          "company" (company-checks evidence now)
+          "person" (person-checks evidence now)
+          {:reasons [:subject/kind-unknown]})
+        contact-results (map #(contact-check subject now %) contacts)
+        good-contact (first (filter (comp empty? :reasons) contact-results))
+        approvals (keep #(get-in % [:approval :id]) (list* lei registry contacts))
+        reasons (cond-> (vec reasons)
+                  (nil? (gate/instant-order now now)) (conj :time-unreadable)
+                  revoked? (conj :revoked)
+                  (and (seq approvals) (not (apply distinct? approvals))) (conj :approval-reused)
+                  (empty? contacts) (conj :contact/missing)
+                  (and (seq contacts) (nil? good-contact))
+                  (into (distinct (mapcat :reasons contact-results))))]
+    (if (seq reasons)
+      {:verified? false :policy-id (:id policy) :reasons (vec (distinct reasons))}
+      {:verified? true
+       :policy-id (:id policy)
+       :reasons []
+       :basis (conj basis "contact")
+       :valid-until (earliest (conj (vec limits) (:until good-contact)))})))
+
+(defn of-principal
+  "The assessment of a publisher from the stored snapshot, or nil when nothing
+  was ever recorded for it. A publication request cannot supply this."
+  [snapshot principal-id now]
+  (when-let [evidence (get-in snapshot [:trust :entity-verification principal-id])]
+    (assess evidence now)))
+
+;; ─── impersonation: findings for a human reviewer ─────────────────────
+
+(def ^:private confusables
+  (merge (zipmap "аеорсхуіѕјԁһӏ" "aeopcxyisjdhl")
+         (zipmap "αορνικτ" "aopvikt")
+         {\0 \o \1 \l \ı \i}))
+
+(defn- unicode-host [host]
+  (let [h (str/lower (str/trim (str host)))
+        h (if (.endsWith ^String h ".") (subs h 0 (dec (count h))) h)
+        h (IDN/toUnicode h)]
+    (if (.startsWith ^String h "www.") (subs h 4) h)))
+
+(defn skeleton
+  "What a reader sees at a glance: letters that look alike become one letter."
+  [value]
+  (-> (apply str (map #(get confusables % %)
+                      (str/lower (Normalizer/normalize (str value) Normalizer$Form/NFKC))))
+      (.replace "rn" "m")
+      (.replace "vv" "w")
+      (.replace "i" "l")))
+
+(defn- one-edit? [a b]
+  (let [n (count a) m (count b)
+        same (count (take-while true? (map = a b)))
+        tail (count (take-while true? (map = (reverse a) (reverse b))))]
+    (and (not= a b)
+         (<= (abs (- n m)) 1)
+         (or (>= (+ same tail) (dec (max n m)))
+             ;; two neighbours swapped
+             (and (= n m) (= (+ same tail) (- n 2))
+                  (= (nth a same) (nth b (inc same)))
+                  (= (nth a (inc same)) (nth b same)))))))
+
+(defn- labels [host] (vec (.split ^String host "\\.")))
+
+(defn- brand
+  "The longest label before the last one: `itonami` in `app.itonami.cloud`."
+  [host]
+  (let [ls (butlast (labels host))]
+    (when (seq ls) (apply max-key count ls))))
+
+(defn- mixed-script? [host]
+  (boolean (some (fn [label]
+                   (let [scripts (->> label
+                                      (filter #(Character/isLetter ^char %))
+                                      (map #(str (Character$UnicodeScript/of (int %))))
+                                      set)]
+                     (and (contains? scripts "LATIN")
+                          (seq (set/intersection scripts #{"CYRILLIC" "GREEK"})))))
+                 (labels host))))
+
+(defn- host-finding [host known]
+  (let [ours (unicode-host known)
+        brand-word (some-> (brand ours) skeleton)
+        words (mapcat #(.split ^String (skeleton %) "-") (labels host))]
+    (cond
+      (or (= host ours) (.endsWith ^String host (str "." ours))) :host-of-other-publisher
+      (= (skeleton host) (skeleton ours)) :lookalike-host
+      (and (>= (count ours) 6) (one-edit? (skeleton host) (skeleton ours))) :near-host
+      (and brand-word (>= (count brand-word) 5) (some #{brand-word} words)) :brand-in-foreign-host)))
+
+(defn impersonation-findings
+  "Compare a listing with the publishers already known.
+
+  listing: {:principal-id :name :hosts [..] :files {path sha256}}
+  known:   a sequence of the same shape
+  Returns [{:finding :subject :against :detail}], empty when nothing looks
+  copied. Listings of the same principal are not compared."
+  [{:keys [principal-id name hosts files]} known]
+  (let [others (remove #(= principal-id (:principal-id %)) known)
+        hosts (map unicode-host (filter text? hosts))
+        digests (set (vals files))]
+    (vec
+     (concat
+      (for [host hosts :when (mixed-script? host)]
+        {:finding :mixed-script-host :subject host})
+      (for [other others
+            host hosts
+            theirs (filter text? (:hosts other))
+            :let [finding (host-finding host theirs)]
+            :when finding]
+        {:finding finding :subject host :against (:principal-id other) :detail theirs})
+      (for [other others
+            :when (and (text? name) (text? (:name other))
+                       (= (skeleton (normal name)) (skeleton (normal (:name other)))))]
+        {:finding :same-name :subject name :against (:principal-id other) :detail (:name other)})
+      (for [other others
+            :let [theirs (set (vals (:files other)))
+                  shared (count (set/intersection digests theirs))
+                  smaller (min (count digests) (count theirs))]
+            :when (and (pos? smaller) (>= (/ shared smaller) (:clone-share policy)))]
+        {:finding :copied-files :subject name :against (:principal-id other)
+         :detail {:shared shared :of smaller}})))))

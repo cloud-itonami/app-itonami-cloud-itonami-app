@@ -31,7 +31,7 @@ same publisher, and (for `escrow-backed`) forfeits the deposit.
 |---|---|---|
 | `unverified` | none. Pinned revision, metadata only, warning shown | n/a |
 | `human-verified` | Human Passport step-up (scorer 335, score ≥ 200000, attestation ≤ 90 days, recipient = the publisher Principal's Passkey Smart Account) + an identity credential | evidence `valid-until`; derates on expiry |
-| `entity-verified` | the above + existence evidence: LEI / registry match for entities, existence record for individuals, contact proof (mail challenge or DNS TXT) | re-verification cycle of the existence source |
+| `entity-verified` | the above + existence evidence: LEI / registry match for entities, existence record for individuals, contact proof (mail challenge or DNS TXT) | the earliest limit of the evidence; see [entity verification](dapps-store-entity-verification.md) |
 | `escrow-backed` | the above + a posted deposit sized by risk (money-moving dapps: highest) | deposit held for the agreed quiet period, then returned; forfeited on confirmed fraud or false claims |
 
 Evidence is consumed only by the action it was approved for. Human Passport
@@ -48,7 +48,8 @@ tier, review date, artifact digest and evidence identifiers.
    the Awai release contract (AWAI-86). A digest mismatch refuses publication.
 2. Static review: secrets, malware, obfuscated payloads, fabricated claims,
    trademark/brand cloning, dependency risk. Web dapps include a passive
-   scan in the review receipt.
+   scan in the review receipt. The reviewer also reads the
+   [impersonation findings](dapps-store-entity-verification.md#impersonation).
 3. The gate of ADR-0145 admits the publication request only with valid,
    unexpired step-up evidence bound to the publishing Principal.
 4. The published record (tier, review date, digest, evidence ids) is what

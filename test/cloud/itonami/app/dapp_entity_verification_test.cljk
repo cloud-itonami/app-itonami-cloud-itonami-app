@@ -1,0 +1,141 @@
+(ns cloud.itonami.app.dapp-entity-verification-test
+  "Invented companies, people and hosts only."
+  (:require [kotoba.test :refer [deftest is testing]]
+            [cloud.itonami.app.dapp-entity-verification :as entity]
+            [cloud.itonami.app.dapp-publish :as publish]))
+
+(def now "2026-12-25T00:00:00Z")
+
+(defn- approval [id service]
+  {:id id :service service :operation "lookup" :data-categories ["organisation-name"]
+   :approved-at "2026-12-20T00:00:00Z"})
+
+(def company
+  {:subject {:kind "company" :name "Example Kikai Co., Ltd." :address "1-2-3 Example, Tokyo"
+             :representative "Sample Hanako" :hosts ["example-kikai.test"]}
+   :lei {:lei "EXAMPLE00000000000" :name "ＥＸＡＭＰＬＥ KIKAI CO LTD" :registration-status "ISSUED"
+         :entity-status "ACTIVE" :renewal-by "2027-06-01T00:00:00Z" :registry-id "0000-00-000000"
+         :checked-at "2026-12-20T00:10:00Z" :approval (approval "a1" "lei")}
+   :registry {:id "0000-00-000000" :name "Example Kikai Co., Ltd." :address "1-2-3 Example Tokyo"
+              :representatives ["Other Taro" "Sample Hanako"] :status "active"
+              :checked-at "2026-12-20T00:10:00Z" :approval (approval "a2" "registry")}
+   :contacts [{:kind "dns-txt" :host "example-kikai.test" :challenge-matched? true
+               :checked-at "2026-12-20T00:10:00Z" :approval (approval "a3" "dns")}]})
+
+(defn- with-check-digits [base]
+  (first (filter entity/lei-valid? (map #(str base (when (< % 10) "0") %) (range 2 99)))))
+
+(def valid-company
+  (assoc-in company [:lei :lei] (with-check-digits "EXAMPLE00000000000")))
+
+(def person
+  {:subject {:kind "person" :hosts ["sample.test"]}
+   :person {:record-id "np-1" :status "active"
+            :kyc {:id "kyc-1" :record-id "np-1" :valid-until "2027-01-05T00:00:00Z"}}
+   :contacts [{:kind "mail-challenge" :host "sample.test" :challenge-matched? true
+               :checked-at "2026-12-20T00:10:00Z" :approval (approval "p1" "mail")}]})
+
+(deftest lei-check-digits
+  (is (entity/lei-valid? "5493001KJTIIGC8Y1R12"))
+  (is (not (entity/lei-valid? "5493001KJTIIGC8Y1R13")))
+  (is (not (entity/lei-valid? "5493001KJTIIGC8Y1R1")))
+  (is (not (entity/lei-valid? nil))))
+
+(deftest matching-evidence-verifies-until-the-earliest-limit
+  (let [result (entity/assess valid-company now)]
+    (is (= [] (:reasons result)))
+    (is (true? (:verified? result)))
+    (is (= "2027-01-19T00:10:00Z" (:valid-until result))))
+  (let [result (entity/assess person now)]
+    (is (true? (:verified? result)))
+    (is (= "2027-01-05T00:00:00Z" (:valid-until result)))))
+
+(deftest each-broken-condition-refuses-with-its-reason
+  (doseq [[reason path value]
+          [[:lei/malformed [:lei :lei] "EXAMPLE0000000000000"]
+           [:lei/lapsed [:lei :registration-status] "LAPSED"]
+           [:lei/entity-inactive [:lei :entity-status] "INACTIVE"]
+           [:lei/renewal-overdue [:lei :renewal-by] "2026-12-24T00:00:00Z"]
+           [:lei/name-differs [:lei :name] "Another Company"]
+           [:lei/other-registry-entry [:lei :registry-id] "9999"]
+           [:lei/recheck-due [:lei :checked-at] "2026-11-20T00:00:00Z"]
+           [:lei/time-unreadable [:lei :checked-at] "2026-12-26T00:00:00Z"]
+           [:lei/missing [:lei] nil]
+           [:lei/approval-missing [:lei :approval] nil]
+           [:lei/approval-not-for-this-lookup [:lei :approval :approved-at] "2026-12-19T00:00:00Z"]
+           [:registry/closed [:registry :status] "dissolved"]
+           [:registry/name-differs [:registry :name] "Another Company"]
+           [:registry/address-differs [:registry :address] "9 Elsewhere"]
+           [:registry/representative-differs [:registry :representatives] ["Other Taro"]]
+           [:registry/missing [:registry] nil]
+           [:approval-reused [:registry :approval :id] "a1"]
+           [:contact/missing [:contacts] []]
+           [:contact/host-not-declared [:contacts 0 :host] "elsewhere.test"]
+           [:contact/challenge-failed [:contacts 0 :challenge-matched?] false]
+           [:contact/recheck-due [:contacts 0 :checked-at] "2026-11-20T00:00:00Z"]
+           [:contact/approval-missing [:contacts 0 :approval :data-categories] []]
+           [:subject/kind-unknown [:subject :kind] "club"]
+           [:revoked [:revoked?] true]]]
+    (let [result (entity/assess (assoc-in valid-company path value) now)]
+      (is (false? (:verified? result)) (str reason))
+      (is (some #{reason} (:reasons result)) (str reason " " (:reasons result)))
+      (is (nil? (:valid-until result)))))
+  (doseq [[reason path value]
+          [[:person/kyc-expired [:person :kyc :valid-until] now]
+           [:person/kyc-for-other-record [:person :kyc :record-id] "np-2"]
+           [:person/record-inactive [:person :status] "withdrawn"]
+           [:person/record-missing [:person] nil]]]
+    (is (some #{reason} (:reasons (entity/assess (assoc-in person path value) now))) (str reason)))
+  (is (some #{:time-unreadable} (:reasons (entity/assess valid-company "today"))))
+  (is (false? (:verified? (entity/assess {} now)))))
+
+(deftest it-lapses-by-itself
+  (is (true? (:verified? (entity/assess valid-company "2027-01-19T00:09:59Z"))))
+  (is (false? (:verified? (entity/assess valid-company "2027-01-19T00:10:00Z")))))
+
+(deftest the-store-reads-the-tier-from-recorded-evidence
+  (let [publication {:principal-id "alice"
+                     :admission {:valid-until "2027-03-01T00:00:00Z"}
+                     :identity-credential {:credential/id "cred-1"}
+                     ;; a claim inside the publication counts for nothing
+                     :entity-verification valid-company
+                     :review {:composite-digest "d1" :listing {:repo "o/r"}}}
+        row (fn [evidence publication now]
+              (first (publish/presentation
+                      {:dapps {:publications {"d1" publication}}
+                       :trust {:entity-verification evidence}} now)))]
+    (is (= "human-verified" (:tier (row {} publication now))))
+    (is (= "human-verified" (:tier (row {"bob" valid-company} publication now))))
+    (let [verified (row {"alice" valid-company} publication now)]
+      (is (= ["entity-verified" "実在確認済み"] ((juxt :tier :tier-label) verified)))
+      (is (some #{"entity-existence"} (:evidence verified)))
+      (is (= [] (:warnings verified))))
+    (testing "existence never replaces the identity check"
+      (is (= "unverified" (:tier (row {"alice" valid-company}
+                                      (dissoc publication :identity-credential) now)))))
+    (let [lapsed (row {"alice" valid-company} publication "2027-01-20T00:00:00Z")]
+      (is (= "human-verified" (:tier lapsed)))
+      (is (some #(re-find #"実在確認" %) (:warnings lapsed))))))
+
+(deftest impersonation-is-named-for-the-reviewer
+  (let [known [{:principal-id "real" :name "Example Kikai" :hosts ["app.example-kikai.test"]
+                :files {"a" "1" "b" "2" "c" "3" "d" "4"}}
+               {:principal-id "mill" :name "Umbrella" :hosts ["umbrella.test"] :files {}}]
+        found (fn [listing] (set (map :finding (entity/impersonation-findings
+                                                (merge {:principal-id "new" :name "New"} listing) known))))]
+    (is (= #{} (found {:hosts ["quite-other.test"] :files {"x" "9"}})))
+    (is (= #{} (found {:principal-id "real" :name "Example Kikai" :hosts ["app.example-kikai.test"]})))
+    (is (contains? (found {:hosts ["umbreIla.test"]}) :lookalike-host))
+    (is (contains? (found {:hosts ["urnbrella.test"]}) :lookalike-host))
+    (testing "a Cyrillic letter, written directly or in punycode"
+      (is (= #{:mixed-script-host :lookalike-host} (found {:hosts ["umbrellа.test"]})))
+      (is (= #{:mixed-script-host :lookalike-host}
+             (found {:hosts [(java.net.IDN/toASCII "umbrellа.test")]}))))
+    (is (= #{:near-host} (found {:hosts ["umbrela.test"]})))
+    (is (= #{:near-host} (found {:hosts ["umbrlela.test"]})))
+    (is (= #{:brand-in-foreign-host} (found {:hosts ["umbrella-login.other.test"]})))
+    (is (= #{:brand-in-foreign-host} (found {:hosts ["umbrella.test.other.example"]})))
+    (is (= #{:host-of-other-publisher} (found {:hosts ["www.umbrella.test"]})))
+    (is (= #{:same-name} (found {:name "ＥＸＡＭＰＬＥ kikai"})))
+    (is (= #{:copied-files} (found {:files {"p" "1" "q" "2" "r" "8" "s" "9"}})))
+    (is (= #{} (found {:files {"p" "1" "q" "7" "r" "8" "s" "9"}})))))
