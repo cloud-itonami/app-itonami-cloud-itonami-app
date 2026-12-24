@@ -1,0 +1,149 @@
+(ns cloud.itonami.app.dapp-takedown
+  "The human steps of docs/dapps-store-takedown-runbook.md as one pure function.
+
+  `act` takes the store state, the acting role, the clock and one action, and
+  returns the next state. Every accepted action appends one entry to
+  [:dapps :audit], linked to the previous entry by digest. A refusal throws and
+  changes nothing. A bot may triage; it may not quarantine, remove, relist,
+  revoke or decide a bond.
+
+  A bond is only decided here. No bond contract exists (ADR-0146), so no money
+  moves: with no posted bond the entry says so."
+  (:require [kotoba.lang.text :as str]
+            [cloud.itonami.app.dapp-review :as review]))
+
+(def audit-schema "cloud.itonami.app.dapp-audit.v1")
+
+(def ^:private roles
+  {:triage #{:bot :investigator :approver}
+   :quarantine #{:investigator :approver}
+   :remove #{:approver}
+   :relist #{:approver}
+   :overturn #{:approver}})
+
+(defn- refusal! [type data]
+  (throw (ex-info (str "takedown refused: " (name type)) (assoc data :type type))))
+
+(defn- blank? [value]
+  (or (not (string? value)) (str/blank? value)))
+
+(defn same-origin-listings
+  "The reported listing, every listing of the same publisher and every listing
+  with the same file digests. An unknown repo and revision give nothing."
+  [state {:keys [repo revision]}]
+  (let [entries (get-in state [:dapps :publications])
+        listing #(get-in % [:review :listing])
+        hit? #(and (= repo (:repo (listing %))) (= revision (:revision (listing %))))
+        hits (filter hit? (vals entries))
+        publishers (set (map :principal-id hits))
+        digests (set (map #(:files (listing %)) hits))]
+    (vec (sort (for [[id publication] entries
+                     :when (or (contains? publishers (:principal-id publication))
+                               (contains? digests (:files (listing publication))))]
+                 id)))))
+
+(defn- append-audit [state entry]
+  (let [log (get-in state [:dapps :audit] [])
+        body (assoc entry
+                    :schema audit-schema
+                    :seq (inc (count log))
+                    :previous (:digest (peek log)))
+        digest (review/sha256-of (pr-str (sort-by (comp str key) body)))]
+    (assoc-in state [:dapps :audit] (conj log (assoc body :digest digest)))))
+
+(defn audit-intact?
+  "Each entry still has its own digest and names the entry before it."
+  [log]
+  (loop [entries (seq log) previous nil n 1]
+    (if-let [entry (first entries)]
+      (let [body (dissoc entry :digest)]
+        (and (= n (:seq entry))
+             (= previous (:previous entry))
+             (= (:digest entry) (review/sha256-of (pr-str (sort-by (comp str key) body))))
+             (recur (next entries) (:digest entry) (inc n))))
+      true)))
+
+(defn- without [m ids] (apply dissoc m ids))
+
+(defn act
+  "Apply one runbook step to one case.
+
+  actor: {:id string :role :bot | :investigator | :approver}
+  request: {:action keyword :case-id report-id :reason string :evidence [string]}"
+  [state {:keys [actor now]} {:keys [action case-id reason evidence]}]
+  (let [report (get-in state [:dapps :reports case-id])
+        status (:status report)
+        allowed (get roles action)
+        from {:triage #{"received"}
+              :quarantine #{"received" "triaged"}
+              :remove #{"quarantined"}
+              :relist #{"quarantined"}
+              :overturn #{"removed"}}]
+    (when-not allowed (refusal! :dapp-takedown/unknown-action {:action action}))
+    (when-not report (refusal! :dapp-takedown/unknown-case {:case-id case-id}))
+    (when (blank? (:id actor)) (refusal! :dapp-takedown/actor-required {}))
+    (when-not (contains? allowed (:role actor))
+      (refusal! :dapp-takedown/role-not-allowed {:action action :role (:role actor)}))
+    (when (blank? reason) (refusal! :dapp-takedown/reason-required {}))
+    (when-not (contains? (get from action) status)
+      (refusal! :dapp-takedown/wrong-step {:action action :status status}))
+    (when (and (= action :remove) (empty? evidence))
+      (refusal! :dapp-takedown/evidence-required {}))
+    (let [ids (if (contains? #{:triage :quarantine} action)
+                (same-origin-listings state report)
+                (:listings report))
+          _ (when (and (= action :quarantine) (empty? ids))
+              (refusal! :dapp-takedown/no-such-listing {:repo (:repo report)}))
+          publications (get-in state [:dapps :publications])
+          bonds (vec (keep #(get-in publications [% :bond :id]) ids))
+          ;; Only the reported publisher's credential: another publisher whose
+          ;; listing has the same digests made no claim in this case.
+          reported (set (for [id ids
+                              :let [p (get publications id)
+                                    listing (get-in p [:review :listing])]
+                              :when (and (= (:repo report) (:repo listing))
+                                         (= (:revision report) (:revision listing)))]
+                          (:principal-id p)))
+          credentials (->> (map publications ids)
+                           (filter #(contains? reported (:principal-id %)))
+                           (keep #(get-in % [:identity-credential :credential/id]))
+                           distinct vec)
+          mark (into {} (map (fn [id] [id {:case-id case-id :since now}]) ids))
+          next-status ({:triage "triaged" :quarantine "quarantined" :remove "removed"
+                        :relist "relisted" :overturn "overturned"} action)
+          ;; Another open case on the same listing keeps it hidden.
+          own (fn [k] (filter #(= case-id (get-in state [:dapps k % :case-id])) ids))
+          changed (case action
+                    :triage state
+                    :quarantine (update-in state [:dapps :quarantine] #(merge mark %))
+                    :remove (-> state
+                                (update-in [:dapps :quarantine] without (own :quarantine))
+                                (update-in [:dapps :removed] #(merge mark %))
+                                (update-in [:dapps :revoked-credentials]
+                                           #(into (or % #{}) credentials)))
+                    :relist (update-in state [:dapps :quarantine] without (own :quarantine))
+                    :overturn (-> state
+                                  (update-in [:dapps :removed] without (own :removed))
+                                  (update-in [:dapps :revoked-credentials]
+                                             #(reduce disj (or % #{}) credentials))))]
+      (-> changed
+          (assoc-in [:dapps :reports case-id :status] next-status)
+          (cond-> (= action :quarantine) (assoc-in [:dapps :reports case-id :listings] ids))
+          (append-audit
+           (cond-> {:at now :case-id case-id :action (name action)
+                    :actor (:id actor) :role (name (:role actor))
+                    :reason reason :evidence (vec evidence) :listings ids}
+             (contains? #{:remove :overturn} action)
+             (assoc :credentials credentials
+                    :bond (cond (empty? bonds) "none-posted"
+                                (= action :remove) "forfeit-decided-not-settled"
+                                :else "return-decided-not-settled")
+                    :bonds bonds)))))))
+
+(defn act!
+  "Production binding. The caller resolves the actor and its role from its own
+  session boundary; no route calls this yet."
+  [actor request now]
+  (require 'cloud.itonami.app.store)
+  (let [store-transact! (resolve 'cloud.itonami.app.store/transact!)]
+    (store-transact! (fn [state] (act state {:actor actor :now now} request)))))

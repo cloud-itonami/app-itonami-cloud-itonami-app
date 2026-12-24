@@ -72,7 +72,9 @@
 
 (def ^:private tier-labels
   {"human-verified" "本人確認済み"
-   "unverified" "未審査"})
+   "unverified" "未審査"
+   "quarantined" "審査停止（調査中）"
+   "removed" "掲載終了"})
 
 (defn- admission-fresh?
   "The stored Human Passport step-up is still within its valid-until."
@@ -82,26 +84,34 @@
 
 (defn- presentation-row
   "One display row for one publication record."
-  [publication quarantine-ids now]
+  [publication {:keys [quarantine removed revoked]} now]
   (let [review (:review publication)
         admission (:admission publication)
         listing (:listing review)
         id (:composite-digest review)
         fresh? (admission-fresh? admission now)
-        identity? (some? (:identity-credential publication))
-        quarantined? (contains? quarantine-ids id)
-        tier (if (and fresh? identity?) "human-verified" "unverified")
+        credential (:identity-credential publication)
+        identity? (and (some? credential)
+                       (not (contains? revoked (:credential/id credential))))
+        removed? (contains? removed id)
+        quarantined? (and (not removed?) (contains? quarantine id))
+        ;; Takedown lowers the published tier itself, not only its label.
+        tier (cond removed? "removed"
+                   quarantined? "quarantined"
+                   (and fresh? identity?) "human-verified"
+                   :else "unverified")
         warnings (cond-> []
                    (not fresh?) (conj "Human Passport 証拠の有効期限切れ（再検証が必要）")
                    (not identity?) (conj "本人確認（identity credential）未接続 — 未審査扱い")
-                   quarantined? (conj "通報を受理し調査中（quarantine）"))]
+                   quarantined? (conj "通報を受理し調査中（quarantine）")
+                   removed? (conj "確認された違反により掲載を終了しました"))]
     {:id id
      :name (:name listing)
      :repo (:repo listing)
      :revision (get-in review [:artifact :revision])
      :tier tier
-     :tier-label (if quarantined? "審査停止（調査中）" (get tier-labels tier))
-     :state (if quarantined? "quarantined" "published")
+     :tier-label (get tier-labels tier)
+     :state (cond removed? "removed" quarantined? "quarantined" :else "published")
      :reviewed-at (:reviewed-at review)
      :composite-digest (:composite-digest review)
      :evidence (cond-> ["human-passport-step-up"]
@@ -112,9 +122,11 @@
   "The display rows behind GET /api/v1/dapps/publications. A card with no row
   is unreviewed by definition; a row's labels are the record's values."
   [snapshot now]
-  (let [quarantine-ids (set (keys (get-in snapshot [:dapps :quarantine])))]
+  (let [marks {:quarantine (get-in snapshot [:dapps :quarantine] {})
+               :removed (get-in snapshot [:dapps :removed] {})
+               :revoked (get-in snapshot [:dapps :revoked-credentials] #{})}]
     (->> (publications snapshot)
-         (map #(presentation-row % quarantine-ids now))
+         (map #(presentation-row % marks now))
          (sort-by :repo)
          vec)))
 
@@ -128,11 +140,11 @@
   itself — quarantine is a separate, human decision."
   [{:keys [now persist!]} {:keys [repo revision reason detail]}]
   (when (blank? repo)
-    (refusal! :dapp-publish/listing-incomplete {:field :repo}))
+    (refusal! :dapp-publish/listing-incomplete "The report names no repo." {:field :repo}))
   (when-not (and (string? revision) (re-matches gate/revision-pattern revision))
-    (refusal! :dapp-publish/revision-malformed {:field :revision}))
+    (refusal! :dapp-publish/revision-malformed "The report needs a 40-hex revision." {:field :revision}))
   (when (blank? reason)
-    (refusal! :dapp-report/reason-required {}))
+    (refusal! :dapp-report/reason-required "The report needs a reason." {}))
   (let [report {:schema report-schema
                 :report/id (str "report:"
                                 (review/sha256-of (str now "|" repo "|" revision "|" reason)))

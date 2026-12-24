@@ -1,0 +1,110 @@
+(ns cloud.itonami.app.dapp-takedown-test
+  "Walks docs/dapps-store-takedown-runbook.md with synthetic listings.
+  The drill record in docs/drills/ was written from this scenario."
+  (:require [kotoba.lang.error :as kerror]
+            [kotoba.test :refer [deftest is testing]]
+            [cloud.itonami.app.dapp-publish :as publish]
+            [cloud.itonami.app.dapp-takedown :as takedown]))
+
+(def now "2026-12-25T00:00:00Z")
+(def rev-a (apply str (repeat 40 "a")))
+(def rev-b (apply str (repeat 40 "b")))
+(def rev-c (apply str (repeat 40 "c")))
+(def rev-d (apply str (repeat 40 "d")))
+
+(defn- publication [id owner repo revision files credential]
+  {:published-at now :principal-id owner
+   :admission {:valid-until "2027-01-20T00:00:00Z"}
+   :identity-credential {:credential/id credential}
+   :review {:composite-digest id :reviewed-at now
+            :listing {:name repo :repo repo :revision revision :files files}
+            :artifact {:revision revision}}})
+
+(def report
+  (publish/report-with! {:now now} {:repo "drill/fake-bank" :revision rev-a
+                                    :reason "なりすまし" :detail "合成データ"}))
+(def case-id (:report/id report))
+
+(def start
+  {:dapps {:reports {case-id report}
+           :publications
+           {"L1" (publication "L1" "owner:x" "drill/fake-bank" rev-a {"a" "1"} "cred-x")
+            "L2" (publication "L2" "owner:x" "drill/other" rev-b {"a" "2"} "cred-x")
+            "L3" (publication "L3" "owner:y" "drill/copy" rev-c {"a" "1"} "cred-y")
+            "L4" (publication "L4" "owner:z" "drill/honest" rev-d {"a" "4"} "cred-z")}}})
+
+(def bot {:id "bot:triage" :role :bot})
+(def investigator {:id "human:operator" :role :investigator})
+(def approver {:id "human:owner" :role :approver})
+
+(defn- step [state actor action & [evidence]]
+  (takedown/act state {:actor actor :now now}
+                {:action action :case-id case-id :reason "drill" :evidence evidence}))
+
+(defn- refused [f]
+  (try (f) nil (catch kerror/ExceptionInfo error (:type (ex-data error)))))
+
+(defn- tiers [state]
+  (into {} (map (juxt :id :tier)) (publish/presentation state now)))
+
+(def quarantined (-> start (step bot :triage) (step investigator :quarantine)))
+(def removed (step quarantined approver :remove ["digest-compare"]))
+
+(deftest a-report-and-its-triage-change-no-listing
+  (is (= {"L1" "human-verified" "L2" "human-verified"
+          "L3" "human-verified" "L4" "human-verified"}
+         (tiers start) (tiers (step start bot :triage)))))
+
+(deftest quarantine-lowers-the-tier-at-once-and-sweeps
+  (is (= {"L1" "quarantined" "L2" "quarantined" "L3" "quarantined" "L4" "human-verified"}
+         (tiers quarantined))))
+
+(deftest removal-lowers-the-tier-and-revokes-the-credential
+  (is (= {"L1" "removed" "L2" "removed" "L3" "removed" "L4" "human-verified"}
+         (tiers removed)))
+  (testing "only the reported publisher's"
+    (is (= #{"cred-x"} (get-in removed [:dapps :revoked-credentials]))))
+  (testing "no bond is posted, and the record says so"
+    (is (= "none-posted" (:bond (peek (get-in removed [:dapps :audit])))))))
+
+(deftest a-posted-bond-is-decided-but-never-reported-as-settled
+  (let [state (-> (assoc-in start [:dapps :publications "L1" :bond] {:id "bond-1"})
+                  (step investigator :quarantine)
+                  (step approver :remove ["digest-compare"]))
+        entry (peek (get-in state [:dapps :audit]))]
+    (is (= "forfeit-decided-not-settled" (:bond entry)))
+    (is (= ["bond-1"] (:bonds entry)))))
+
+(deftest a-false-alarm-and-an-appeal-restore-the-listing
+  (is (= (tiers start) (tiers (step quarantined approver :relist))))
+  (let [state (step removed approver :overturn)]
+    (is (= (tiers start) (tiers state)))
+    (is (= #{} (get-in state [:dapps :revoked-credentials])))))
+
+(deftest every-step-is-in-the-audit-ledger
+  (let [log (get-in (step removed approver :overturn) [:dapps :audit])]
+    (is (= ["triage" "quarantine" "remove" "overturn"] (mapv :action log)))
+    (is (= ["bot:triage" "human:operator" "human:owner" "human:owner"] (mapv :actor log)))
+    (is (takedown/audit-intact? log))
+    (testing "a changed, dropped or reordered entry is noticed"
+      (is (not (takedown/audit-intact? (assoc-in log [1 :reason] "other"))))
+      (is (not (takedown/audit-intact? (subvec log 1))))
+      (is (not (takedown/audit-intact? [(log 1) (log 0) (log 2) (log 3)]))))))
+
+(deftest refusals
+  (doseq [[expected f]
+          [[:dapp-takedown/role-not-allowed #(step start bot :quarantine)]
+           [:dapp-takedown/role-not-allowed #(step quarantined investigator :remove ["e"])]
+           [:dapp-takedown/role-not-allowed #(step quarantined bot :relist)]
+           [:dapp-takedown/wrong-step #(step start approver :remove ["e"])]
+           [:dapp-takedown/wrong-step #(step removed investigator :quarantine)]
+           [:dapp-takedown/evidence-required #(step quarantined approver :remove [])]
+           [:dapp-takedown/unknown-case
+            #(takedown/act start {:actor approver :now now}
+                           {:action :quarantine :case-id "none" :reason "x"})]
+           [:dapp-takedown/reason-required
+            #(takedown/act start {:actor approver :now now}
+                           {:action :quarantine :case-id case-id :reason " "})]
+           [:dapp-takedown/no-such-listing
+            #(step (update-in start [:dapps :publications] dissoc "L1") investigator :quarantine)]]]
+    (is (= expected (refused f)) (str expected))))
