@@ -146,6 +146,14 @@
                            "approved-not-actuated のいずれでもありません: "
                            (pr-str (:status payload)))})))
 
+(defn full-name
+  "The name an operation has on the wire: `:card/lifecycle` is
+  \"card/lifecycle\". The JSON writer drops the namespace of a keyword, so card,
+  eSIM and number all sent \"lifecycle\". Every actor in this fleet takes only
+  the full name, and only its own names."
+  [op]
+  (if (keyword? op) (subs (str op) 1) op))
+
 (defn proposal-envelope
   "The authority wire payload. Organization scope travels with the proposal so
   an actor cannot deduplicate or decide a reference in the wrong tenant. Raw
@@ -154,10 +162,8 @@
   {:proposal (cond-> (select-keys proposal
                                   [:id :organization-id :authority :op :value :digest
                                    :status :approved-at :passkey-credential-id])
-               ;; The JSON writer drops the namespace of a keyword. The payment
-               ;; actor takes only the full name, so "settle" was refused.
-               (and (= :payment (:authority proposal)) (keyword? (:op proposal)))
-               (update :op #(subs (str %) 1)))})
+               true (update :op full-name)
+               (contains? (:value proposal) :op) (update-in [:value :op] full-name))})
 
 (defn- post-proposal!
   "POST the proposal to the actor's commit route. Returns the actor's own answer,

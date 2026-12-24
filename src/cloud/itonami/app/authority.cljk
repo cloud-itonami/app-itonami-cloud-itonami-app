@@ -151,6 +151,33 @@
                      :actual (:status p)})))
   p)
 
+(defn- require-kind!
+  "Refuse a proposal of another authority. An approval is for one operation of
+  one authority; without this check a number approval could be handed to the
+  card issuer by naming `:card` in the request, and be judged by the card
+  authority's rules for authenticators instead of its own."
+  [domain p]
+  (let [k (:authority/key domain)]
+    (when-not (= k (:authority p))
+      (throw (ex-info "この提案は別の authority のものです"
+                      {:type :authority/kind-mismatch
+                       :expected k :actual (:authority p)}))))
+  p)
+
+(defn- require-approved-content!
+  "Refuse to hand over anything but what the human approved: the digest is
+  computed again from the stored value, and the operation must be the one the
+  value names."
+  [domain p]
+  (when-not (and (= (:digest p)
+                    (digest ((require-fn domain :authority/material) (:value p))))
+                 (or (not (contains? (:value p) :op))
+                     (= (:op p) (:op (:value p)))))
+    (throw (ex-info "提案の内容が承認されたものと違います"
+                    {:type :authority/approval-mismatch
+                     :issues [:content/changed-after-approval]})))
+  p)
+
 (defn- owned-proposal!
   "The proposal, asserted to belong to this session and to be in `expected`
   status. Refuses rather than returning nil, so no caller can proceed on a
@@ -226,7 +253,7 @@
   Only a proposal produced by `review!` and still `:awaiting-passkey` can reach
   here, which is what makes the pre-check unskippable."
   [domain session proposal-id rp-id origin]
-  (let [p (owned-proposal! session proposal-id :awaiting-passkey)
+  (let [p (require-kind! domain (owned-proposal! session proposal-id :awaiting-passkey))
         ctype ((require-fn domain :authority/context-type) (:op p))]
     (passkey/start-authorization!
      (:user-id session)
@@ -313,7 +340,8 @@
   [domain configuration session proposal-id transaction-id credential]
   (let [result  (passkey/finish-authorization! transaction-id credential)
         context (:authorization-context result)
-        p       (owned-proposal! session proposal-id :awaiting-passkey)
+        p       (require-kind! domain (owned-proposal! session proposal-id
+                                                       :awaiting-passkey))
         ctype   ((require-fn domain :authority/context-type) (:op p))
         issues  (approval-match-issues
                  {:expected-type ctype
@@ -366,10 +394,11 @@
   "Record that the human declined, or took back an approval nobody acted on yet.
   Terminal. Once a commit has started it is too late: the authority may already
   hold the record."
-  [session proposal-id]
+  [domain session proposal-id]
   (let [now (store/now)]
     (dissoc (advance! session proposal-id #{:awaiting-passkey :approved}
                       (fn [_ p]
+                        (require-kind! domain p)
                         (when (:commit-started-at p)
                           (throw (ex-info "この提案はすでに authority へ送られています"
                                           {:type :authority/commit-in-progress})))
@@ -395,6 +424,8 @@
   (let [started (store/now)
         p (advance! session proposal-id #{:approved}
                     (fn [state p]
+                      (require-kind! domain p)
+                      (require-approved-content! domain p)
                       (when (commit-under-way? p started)
                         (throw (ex-info "この提案は authority へ送信中です"
                                         {:type :authority/commit-in-progress})))
@@ -466,7 +497,8 @@
   `cloud.itonami.app.authority.posture` has none and making it invalid
   wholesale would take away the operations it can still do."
   [domain configuration session proposal-id]
-  (let [p (owned-proposal! session proposal-id :authority-pending)
+  (let [p (require-kind! domain (owned-proposal! session proposal-id
+                                                 :authority-pending))
         outcome ((require-fn domain :authority/status)
                  configuration (:authority-reference p))
         final (cond

@@ -244,7 +244,7 @@
   though it might is worse than refusing."
   [configuration session authority-key proposal-id]
   (require-enabled! configuration authority-key)
-  (authority/reject! session proposal-id))
+  (authority/reject! (domain-for authority-key) session proposal-id))
 
 (defn refresh!
   "Ask the authority what became of a pending proposal and advance it if decided.

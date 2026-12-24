@@ -5834,6 +5834,8 @@
                      :authority/commit-in-progress 409
                      ;; The Passkey assertion did not authorise THIS proposal.
                      :authority/approval-mismatch 403
+                     ;; The proposal belongs to another authority.
+                     :authority/kind-mismatch 403
                      ;; The assertion was genuine and for this proposal, but the
                      ;; authenticator behind it is not one this authority
                      ;; accepts. Distinct from a mismatch on purpose: the fix is
