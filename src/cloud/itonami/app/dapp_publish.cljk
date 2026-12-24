@@ -10,6 +10,7 @@
   whole decision is testable without a store; `submit!` is the production
   binding to `cloud.itonami.app.store`."
   (:require [kotoba.lang.text :as str]
+            [cloud.itonami.app.dapp-entity-verification :as entity]
             [cloud.itonami.app.dapp-publish-gate :as gate]
             [cloud.itonami.app.dapp-review :as review]))
 
@@ -71,7 +72,8 @@
 ;; is not in a record cannot appear on a card.
 
 (def ^:private tier-labels
-  {"human-verified" "本人確認済み"
+  {"entity-verified" "実在確認済み"
+   "human-verified" "本人確認済み"
    "unverified" "未審査"
    "quarantined" "審査停止（調査中）"
    "removed" "掲載終了"})
@@ -84,7 +86,7 @@
 
 (defn- presentation-row
   "One display row for one publication record."
-  [publication {:keys [quarantine removed revoked]} now]
+  [publication {:keys [quarantine removed revoked entity-of]} now]
   (let [review (:review publication)
         admission (:admission publication)
         listing (:listing review)
@@ -93,16 +95,22 @@
         credential (:identity-credential publication)
         identity? (and (some? credential)
                        (not (contains? revoked (:credential/id credential))))
+        ;; read from the store at every display, never from the publication
+        existence (entity-of (:principal-id publication))
+        entity? (and fresh? identity? (true? (:verified? existence)))
         removed? (contains? removed id)
         quarantined? (and (not removed?) (contains? quarantine id))
         ;; Takedown lowers the published tier itself, not only its label.
         tier (cond removed? "removed"
                    quarantined? "quarantined"
+                   entity? "entity-verified"
                    (and fresh? identity?) "human-verified"
                    :else "unverified")
         warnings (cond-> []
                    (not fresh?) (conj "Human Passport 証拠の有効期限切れ（再検証が必要）")
                    (not identity?) (conj "本人確認（identity credential）未接続 — 未審査扱い")
+                   (and existence (not (:verified? existence)))
+                   (conj "実在確認が無効（期限切れ・失効・不一致のいずれか）")
                    quarantined? (conj "通報を受理し調査中（quarantine）")
                    removed? (conj "確認された違反により掲載を終了しました"))]
     {:id id
@@ -115,7 +123,8 @@
      :reviewed-at (:reviewed-at review)
      :composite-digest (:composite-digest review)
      :evidence (cond-> ["human-passport-step-up"]
-                 identity? (conj "identity-credential"))
+                 identity? (conj "identity-credential")
+                 entity? (conj "entity-existence"))
      :warnings warnings}))
 
 (defn presentation
@@ -124,7 +133,8 @@
   [snapshot now]
   (let [marks {:quarantine (get-in snapshot [:dapps :quarantine] {})
                :removed (get-in snapshot [:dapps :removed] {})
-               :revoked (get-in snapshot [:dapps :revoked-credentials] #{})}]
+               :revoked (get-in snapshot [:dapps :revoked-credentials] #{})
+               :entity-of #(entity/of-principal snapshot % now)}]
     (->> (publications snapshot)
          (map #(presentation-row % marks now))
          (sort-by :repo)
