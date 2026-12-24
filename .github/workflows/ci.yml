@@ -192,12 +192,13 @@ jobs:
             lib/kotoba.bytes \
             lib/kotoba.json \
             lib/kotoba.error \
+            lib/kotoba.spec \
             lib/kotoba.test
           git -C target/kotoba-libs fetch --filter=blob:none --depth 1 origin "$KOTOBA_SHA"
           git -C target/kotoba-libs checkout --detach "$KOTOBA_SHA"
       - name: Verify .cljc Reader Conditionals load cleanly under :clj
         run: |
-          bb -e '(doseq [f ["src/cloud/itonami/app/signin_server.cljc" "test/signin_server_handoff_nbb.cljc" "test/signin_server_exchange_negcontrols_nbb.cljc"]] (load-file f) (println "CLJ-LOAD-OK" f))'
+          bb -e '(doseq [f ["src/cloud/itonami/app/signin_server.cljc" "test/signin_server_handoff_nbb.cljc" "test/signin_server_exchange_negcontrols_nbb.cljc" "test/signin_server_csrf_negcontrols_nbb.cljc"]] (load-file f) (println "CLJ-LOAD-OK" f))'
       - name: Run signin_server regression and b23-neg-30 exchange negative controls
         shell: bash
         run: |
@@ -209,6 +210,10 @@ jobs:
           node "$NBB_ENGINE" --config /dev/null --classpath "$CP" test/signin_server_handoff_nbb.cljc
           echo "=== test/signin_server_exchange_negcontrols_nbb.cljc ==="
           node "$NBB_ENGINE" --config /dev/null --classpath "$CP" test/signin_server_exchange_negcontrols_nbb.cljc
+          echo "=== test/signin_server_csrf_negcontrols_nbb.cljc ==="
+          node "$NBB_ENGINE" --config /dev/null --classpath "$CP" test/signin_server_csrf_negcontrols_nbb.cljc
+          echo "=== payment and webhook refusals ==="
+          bb scripts/test-payment-webhook-negcontrols.clj "$KLIBS"
           echo "=== test/signin-ux.mjs ==="
           node test/signin-ux.mjs
           echo "=== test/cloud/itonami/app/hermes_gateway_test.cljk ==="
