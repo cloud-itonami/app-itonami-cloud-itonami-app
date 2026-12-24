@@ -6,6 +6,9 @@ What happens after a listing is published and something is wrong. Decisions:
 [ADR-0146](adr/0146-a-publication-deposit-is-a-bond-with-explicit-forfeiture.md).
 Linear: JUN-425 (this runbook), JUN-426 (UI surface).
 
+**Status**: accepted 2026-12-25, after the first tabletop drill
+([record](drills/2026-12-25-dapps-store-takedown.md), AWAI-448).
+
 ## Roles
 
 | Role | Who | Authority |
@@ -57,9 +60,14 @@ are the human gate.
   scenario walked through steps 1–6), with the drill record kept next to
   this file's history.
 
-## Status
+## What the code does (2026-12-25)
 
-The UI report button (JUN-426) and the deposit surface (JUN-423) are not
-implemented yet. Until they are, reports arrive through the operator's
-existing contact channels and steps 1–6 still apply with the record kept in
-the case tracker (Linear).
+- Reports arrive through the UI button (`POST /api/v1/dapps/reports`).
+- `cloud.itonami.app.dapp-takedown/act` performs steps 2–6: it checks the
+  role, sweeps the publisher's other listings and identical digests, lowers
+  the published tier, revokes the reported publisher's credential on removal
+  and appends one digest-linked entry per step to `[:dapps :audit]`.
+- No HTTP route calls `act!` yet, and no account holds the investigator or
+  approver role. An operator runs it from the app's own runtime until then.
+- No bond contract exists (ADR-0146). The bond step records the decision only:
+  `none-posted`, or `forfeit-decided-not-settled`. It never moves money.

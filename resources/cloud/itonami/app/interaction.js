@@ -13795,7 +13795,7 @@
         etzhayyimDapps.filter((entry) => matches(`${entry.name} ${entry.repo} ${entry.brief}`)).forEach((entry) => {
           const row = rows.get(entry.repo);
           // quarantine は非表示。UI は公開レコードの state に追従する（JUN-425）。
-          if (row && row.state === 'quarantined') return;
+          if (row && (row.state === 'quarantined' || row.state === 'removed')) return;
           const card = make('article', 'market-card');
           const copy = make('div', 'market-copy');
           const details = make('p', 'form-help', `Profile · ${entry.revision.slice(0, 12)} · no tools requested`);
