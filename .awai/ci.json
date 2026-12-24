@@ -10,6 +10,7 @@
         "pnpm --dir osdk install --frozen-lockfile",
         "d=.awai-ci/kotoba; git init -q $d && git -C $d remote add origin https://github.com/kotoba-lang/kotoba.git && git -C $d sparse-checkout set --no-cone '/lib/kotoba.kotobaHir/' '/lib/kotoba.edn/' '/lib/kotoba.coll/' '/lib/kotoba.text/' '/lib/kotoba.webauthn/' '/lib/org.w3.webauthn/' '/lib/org.chainagnostic.cacao/' '/lib/kotoba.shinkansen/' '/lib/kotoba.osaho/' '/lib/org.ietf.cbor/' '/lib/gov.nist.sha2/' '/lib/kotoba.bytes/' '/lib/kotoba.json/' '/lib/kotoba.error/' '/lib/kotoba.test/' '/lib/kotoba.spec/' && git -C $d fetch -q --depth 1 --filter=blob:none origin 4b2d03ed49fc555b8597d4692837d72b6af4e464 && git -C $d checkout -q FETCH_HEAD",
         "mkdir -p .awai-ci/deb && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zip/zip_3.0-15+deb13u1_amd64.deb' && echo '35b7ee1f2afbced2c356d5f7486ff5a05a961628fe7c7f08c582b6b2843e6489  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb",
+        "mkdir -p .awai-ci/deb .awai-ci/bin && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/r/rsync/rsync_3.5.0+ds1-0+deb13u2_amd64.deb' && echo 'ae4136280d73f307f0908d9aa8e0f05d94b9ad8c35124ba9b83cb994c2f337e8  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/p/popt/libpopt0_1.19+dfsg-2_amd64.deb' && echo '07f649b706852af937654295697dcfc7858f3295718ec18681dce1704663e4f2  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb && printf '#!/bin/sh\\nLD_LIBRARY_PATH=/w/.awai-ci/deb/usr/lib/x86_64-linux-gnu exec /w/.awai-ci/deb/usr/bin/rsync \"$@\"\\n' > .awai-ci/bin/rsync && chmod +x .awai-ci/bin/rsync && .awai-ci/bin/rsync --version | head -1",
         "node --test test/dds-pin.test.mjs"
       ],
       "steps": [
@@ -40,7 +41,7 @@
         },
         {
           "id": "mobile-bundle-and-scripts",
-          "run": "node --test test/mobile-build-bundle.test.mts test/zero-sh-scripts.test.mts"
+          "run": "export PATH=/w/.awai-ci/bin:$PATH; node --test test/mobile-build-bundle.test.mts test/zero-sh-scripts.test.mts"
         },
         {
           "id": "signin-cljc-loads",
