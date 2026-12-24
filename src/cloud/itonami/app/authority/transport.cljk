@@ -151,9 +151,13 @@
   an actor cannot deduplicate or decide a reference in the wrong tenant. Raw
   session and CSRF credentials never cross this boundary."
   [proposal]
-  {:proposal (select-keys proposal
-                          [:id :organization-id :authority :op :value :digest
-                           :status :approved-at :passkey-credential-id])})
+  {:proposal (cond-> (select-keys proposal
+                                  [:id :organization-id :authority :op :value :digest
+                                   :status :approved-at :passkey-credential-id])
+               ;; The JSON writer drops the namespace of a keyword. The payment
+               ;; actor takes only the full name, so "settle" was refused.
+               (and (= :payment (:authority proposal)) (keyword? (:op proposal)))
+               (update :op #(subs (str %) 1)))})
 
 (defn- post-proposal!
   "POST the proposal to the actor's commit route. Returns the actor's own answer,

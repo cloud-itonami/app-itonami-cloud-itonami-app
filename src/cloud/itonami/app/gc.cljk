@@ -64,6 +64,12 @@
    :goal-job-retention-days 14
    :goal-jobs-keep-per-bot 50
    :mail-body-retention-days 30
+   ;; A session that ended (revoked or expired) this long ago is removed.
+   :session-retention-days 30
+   ;; Archived mail whose message has left the store is deleted after this many
+   ;; days. nil keeps it for ever: the archive may be the last copy, so a
+   ;; deployment has to choose to delete.
+   :mail-archive-orphan-days nil
    :config-backups-keep 5
    :soft-floor-bytes (* 2 1024 1024 1024)
    :hard-floor-bytes (* 512 1024 1024)
@@ -335,6 +341,50 @@
      :evicted (count candidates)
      :evicted-bytes evicted-bytes}))
 
+(defn plan-sessions
+  "Drop sessions that ended more than `:session-retention-days` ago.
+
+  A session ends when it is revoked or when it expires, whichever comes first.
+  A live session is never a candidate. One whose end cannot be dated is kept:
+  `identity/live-sessions` already refuses it as authority."
+  [sessions now-ms {:keys [session-retention-days]}]
+  (let [cutoff (- (long now-ms) (* (long session-retention-days) 86400000))
+        ended? (fn [[_ s]]
+                 (let [ends (cond-> [(epoch-ms (:expires-at s))]
+                              (:revoked? s) (conj (epoch-ms (:revoked-at s))))
+                       ends (remove nil? ends)]
+                   (boolean (and (seq ends) (< (long (apply min ends)) cutoff)))))]
+    {:sessions (into {} (remove ended?) sessions)
+     :dropped (count (filter ended? sessions))}))
+
+(defn archive-key
+  "What identifies an archived message: its account directory and file name.
+  Not the whole path, so a data directory that was moved does not turn every
+  archived message into one nothing refers to."
+  [path]
+  (when path
+    (let [parts (remove empty? (re-seq #"[^/\\\\]+" (str path)))]
+      (when (<= 2 (count parts)) (vec (take-last 2 parts))))))
+
+(defn plan-mail-archive
+  "The archived files to delete: those no stored message refers to and that
+  were written more than `:mail-archive-orphan-days` ago. `mail-sync` drops a
+  message the provider deleted, but its archived copy stays.
+
+  Without that setting nothing is deleted. The age also protects a sync that
+  has written its file and not yet stored its message."
+  [files messages now-ms {:keys [mail-archive-orphan-days]}]
+  (if-not (and (integer? mail-archive-orphan-days) (pos? mail-archive-orphan-days))
+    []
+    (let [cutoff (- (long now-ms) (* (long mail-archive-orphan-days) 86400000))
+          referenced (into #{} (keep #(archive-key (:archive-path %))) (vals messages))]
+      (filterv (fn [{:keys [path modified-ms]}]
+                 (let [k (archive-key path)]
+                   (and k modified-ms (pos? (long modified-ms))
+                        (< (long modified-ms) cutoff)
+                        (not (contains? referenced k)))))
+               files))))
+
 (defn plan
   "One retention pass over the whole state. Pure given `archived?`."
   [state now-ms pol archived?]
@@ -347,8 +397,12 @@
         turns (plan-turn-history (get-in state [:bots :turn-history] {})
                                  now-ms pol)
         mail (plan-mail-bodies (get-in state [:mail :messages] {}) now-ms
-                               pol archived?)]
-    {:state (-> state
+                               pol archived?)
+        sessions (plan-sessions (get-in state [:identity :sessions] {})
+                                now-ms pol)]
+    {:state (-> (cond-> state
+                  (pos? (long (:dropped sessions)))
+                  (assoc-in [:identity :sessions] (:sessions sessions)))
                 (assoc-in [:bots :goal-jobs] (:goal-jobs gj))
                 (assoc-in [:bots :runs] (:runs runs))
                 (assoc-in [:bots :turn-history] (:turn-history turns))
@@ -362,6 +416,7 @@
                :runs-dropped-bytes (:dropped-bytes runs)
                :turns-archived (:archived turns)
                :turns-archived-bytes (:archived-bytes turns)
+               :sessions-dropped (:dropped sessions)
                :mail-bodies-evicted (:evicted mail)
                :mail-bodies-evicted-bytes (:evicted-bytes mail)}}))
 
@@ -414,6 +469,22 @@
     (doseq [^java.io.File f stale] (.delete f))
     (count stale)))
 
+(defn- link? [^java.io.File f]
+  (java.nio.file.Files/isSymbolicLink (.toPath f)))
+
+(defn sweep-mail-archive!
+  "Delete what `plan-mail-archive` names. Reads only `<root>/<account>/*.json`
+  and follows no link, so nothing outside the archive can be reached."
+  [^java.io.File root messages now-ms pol]
+  (let [files (for [^java.io.File account (.listFiles root)
+                    :when (and (.isDirectory account) (not (link? account)))
+                    ^java.io.File f (.listFiles account)
+                    :when (and (.isFile f) (not (link? f))
+                               (.endsWith (.getName f) ".json"))]
+                {:path (.getPath f) :modified-ms (.lastModified f)})]
+    (count (filter (fn [{:keys [path]}] (.delete (io/file path)))
+                   (plan-mail-archive files messages now-ms pol)))))
+
 (defn sweep!
   "Measure, retain, record. Returns the receipt it stored."
   [configuration]
@@ -425,6 +496,13 @@
                     (let [p (:archive-path m)]
                       (boolean (and p (.isFile (io/file (str p)))))))
         now-ms (System/currentTimeMillis)
+        archive-files-deleted
+        (if (:mail-archive-orphan-days pol)
+          (try (sweep-mail-archive! (io/file (config/mail-archive-root))
+                                    (get-in (store/snapshot) [:mail :messages])
+                                    now-ms pol)
+               (catch Exception _ :failed))
+          0)
         receipt-box (volatile! nil)]
     (store/transact!
      (fn [state]
@@ -441,7 +519,8 @@
                              :pressure (:level pressure-before)
                              :usable-bytes (:usable-bytes pressure-before)
                              :store-bytes (:store-bytes pressure-before)
-                             :config-backups-deleted baks})]
+                             :config-backups-deleted baks
+                             :mail-archive-files-deleted archive-files-deleted})]
          (vreset! receipt-box receipt)
          (record-receipt state receipt (:receipts-keep pol)))))
     (let [receipt @receipt-box]

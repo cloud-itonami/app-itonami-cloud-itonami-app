@@ -72,6 +72,13 @@
                 (some-> (resident-data-dir) .getPath)
                 "data"))))
 
+(defn mail-archive-root
+  "Where the archived copy of every synced message goes. Shared by the sync that
+  writes it and the retention sweep that empties it."
+  []
+  (or (System/getenv "CLOUD_ITONAMI_MAIL_ARCHIVE")
+      (str (io/file (data-dir) "mail-archive"))))
+
 (defn store-fingerprint
   "A short, stable name for a store that is not its path.
 

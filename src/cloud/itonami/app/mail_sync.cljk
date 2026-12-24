@@ -106,8 +106,7 @@
 ;; The one message plane
 
 (defn- archive-root []
-  (io/file (or (System/getenv "CLOUD_ITONAMI_MAIL_ARCHIVE")
-               (str (io/file (config/data-dir) "mail-archive")))))
+  (io/file (config/mail-archive-root)))
 
 (defn- archive-message!
   "A copy on disk, under the account it came from.
