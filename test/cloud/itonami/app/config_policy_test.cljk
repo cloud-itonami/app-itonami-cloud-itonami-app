@@ -124,3 +124,36 @@
     (is (= "murakumo" (get-in config [:routing :default-provider])))
     (is (= "z-ai/glm-5.3-flash" (get-in config [:routing :default-model])))
     (is (= "z-ai/glm-5.3-flash" (get-in config [:bots :workforce :model])))))
+
+(deftest the-projects-surface-reads-only-configured-owners
+  (testing "no owner is built in"
+    (is (= [] (policy/github-project-scopes {})))
+    (is (= [] (policy/github-project-scopes {:workspace {:github-projects []}}))))
+  (testing "the store's config replaces the profile's list"
+    (is (= [{:owner "my-org" :repo "app"}]
+           (policy/github-project-scopes
+            (policy/compose {:providers []}
+                            {:workspace {:github-projects [{:owner "other" :repo "x"}]}}
+                            {:workspace {:github-projects [{:owner "my-org" :repo "app"}
+                                                           {:owner "my-org" :repo "app"}]}})))))
+  (testing "an unusable entry is refused, not dropped"
+    (doseq [bad [[{:owner "my-org"}] [{:owner "" :repo "app"}]
+                 [{:owner "my-org" :repo "a b"}] [{:owner "@/etc/x" :repo "app"}]
+                 {:owner "my-org" :repo "app"}]]
+      (is (= :config/invalid-github-projects
+             (try (policy/github-project-scopes {:workspace {:github-projects bad}})
+                  nil
+                  (catch #?(:clj Exception :cljs :default) e (:type (ex-data e)))))))))
+
+(deftest several-project-sources-make-one-surface
+  (let [a {:status "connected" :scope "o/a" :items [{:id 1} {:id 2}]}
+        b {:status "connected" :scope "o/b" :items [{:id 2} {:id 3}]}
+        c {:status "permission-required" :scope "p/c" :items [] :message "denied"}]
+    (is (= {:status "connected" :scope "o/a, o/b" :items [{:id 1} {:id 2} {:id 3}]}
+           (policy/merge-project-snapshots [a b])))
+    (testing "a source that could not be read is named"
+      (let [r (policy/merge-project-snapshots [c a])]
+        (is (= "connected" (:status r)))
+        (is (= [{:id 1} {:id 2}] (:items r)))
+        (is (= "読み取れなかった場所: p/c" (:message r)))))
+    (is (= c (policy/merge-project-snapshots [c])))))

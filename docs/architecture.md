@@ -33,7 +33,7 @@ projects, or events.
 |---|---|---|
 | Inbox | `m365-archive`, every connected mail account, `net-kotobase/mail-worker` | One `mail.mailbox` over the on-disk archive and every synced account; sealed reception remains recipient-key controlled |
 | Mail accounts | `kotoba-lang/com-gmail`, Microsoft Graph, `kotoba-lang/org-ietf-imap` / `org-ietf-smtp` | One row per *mailbox*, not per provider: two Gmail accounts are two cursors, two credentials, two error states. Credentials live in the Keychain and never in `state.edn` |
-| Projects | `kotoba-lang/com-github` | Reads GitHub Projects v2; shows `permission-required` without `read:project` |
+| Projects | `kotoba-lang/com-github` | Reads GitHub Projects v2 of the owners and repositories listed under `:workspace :github-projects` (profile or `config.edn`, e.g. `[{:owner "my-org" :repo "my-repo"}]`; several are merged). No built-in owner: without the setting it shows `not-configured`; without `read:project` it shows `permission-required` |
 | Drive (archive) | `m365-archive` OneDrive snapshot | Lists file state without silently materializing git-annex objects |
 | Drive (documents) | `kotoba-lang/drive` workspace + an object store | Creates and edits Sheets / Docs / Forms / Slides as office envelopes; per-user ACL, quota, versions and a reversible trash; a save the surface's own validator rejects is refused |
 | Scheduler | `kotoba-lang/shell` EventKit + `kotoba-lang/calendar` | Reads seven days under the explicit `calendar/read` capability |

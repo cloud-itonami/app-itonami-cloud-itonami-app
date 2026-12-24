@@ -82,6 +82,52 @@
                                          [(:providers profile)
                                           (:providers overrides)]))))
 
+(defn github-project-scopes
+  "The GitHub Projects v2 boards this deployment reads, as `{:owner :repo}`.
+
+  From `:workspace :github-projects` in the profile or the store's config.edn.
+  There is no default owner: this app is tenant-neutral, and a built-in owner
+  would show another organization's boards as if they were the operator's.
+  Empty therefore means `not configured`, which the surface says.
+
+  An entry without a usable owner and repo throws. Dropping it would leave the
+  operator looking at a list that silently lacks a board they named."
+  [config]
+  (let [entries (get-in config [:workspace :github-projects])
+        name? #(boolean (and (string? %) (re-matches #"[A-Za-z0-9._-]+" %)))]
+    (when-not (or (nil? entries) (sequential? entries))
+      (throw (ex-info "workspace github-projects must be a list"
+                      {:type :config/invalid-github-projects})))
+    (mapv (fn [{:keys [owner repo] :as entry}]
+            (when-not (and (name? owner) (name? repo))
+              (throw (ex-info "a workspace github-projects entry needs :owner and :repo"
+                              {:type :config/invalid-github-projects
+                               :entry entry})))
+            {:owner owner :repo repo})
+          (distinct entries))))
+
+(defn merge-project-snapshots
+  "One Projects surface out of one read per scope.
+
+  Connected as soon as one scope answered; the scopes that did not are named in
+  the message, so a missing board is not mistaken for an empty one. An
+  organization board is returned for every repository of that owner, hence the
+  de-duplication by id."
+  [snapshots]
+  (let [ok? #(= "connected" (:status %))
+        connected (filter ok? snapshots)
+        failed (remove ok? snapshots)
+        base (or (first connected) (first failed))
+        items (reduce (fn [acc item]
+                        (if (some #(= (:id item) (:id %)) acc) acc (conj acc item)))
+                      [] (mapcat :items snapshots))]
+    (cond-> (assoc base
+                   :scope (str/join ", " (map :scope snapshots))
+                   :items items)
+      (and (seq connected) (seq failed))
+      (assoc :message (str "読み取れなかった場所: "
+                           (str/join ", " (map :scope failed)))))))
+
 (defn secret-env-name
   "The environment variable a provider's key comes from, or nil.
 
