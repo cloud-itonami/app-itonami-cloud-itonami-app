@@ -68,6 +68,13 @@ minute after start) applies three rules inside one store transaction:
   because the whole mailbox had been synced recently. Eviction is a cache
   decision, and a cache may only forget what something else still holds:
   the bytes remain in `mail-archive/` and at the provider.
+- Sessions are **dropped** when they were revoked or expired more than
+  `:session-retention-days` ago (default 30). A live session, or one whose
+  end cannot be dated, stays (AWAI-4168).
+- Archived mail that no stored message refers to is **deleted** after
+  `:mail-archive-orphan-days`. The default is nil, which deletes nothing:
+  when the provider has dropped a message, the archive may be the last copy,
+  so a deployment has to choose this (AWAI-4168).
 
 The sweep also deletes `config.edn.bak-*` siblings beyond the newest
 `:config-backups-keep` (default 5).
