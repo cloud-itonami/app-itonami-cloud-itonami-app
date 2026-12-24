@@ -9460,7 +9460,7 @@
         const data = await postJSON('/api/passkeys/authenticate/finish', {
           'transaction-id':started['transaction-id'],
           credential:credentialJSON(credential)
-        });
+        }, Boolean(identityState?.csrf));
         renderIdentity(data);
         $('#identity-status').textContent = 'Passkey でサインインしました。';
       } catch (error) {

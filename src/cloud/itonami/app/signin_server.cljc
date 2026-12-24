@@ -1170,6 +1170,21 @@
       (let [o (some-> (aget (.-headers req) "origin") str)]
         (or (nil? o) (= o origin)))))
 
+(defn- mutation-refusal
+  "nil when this session may change its own sign-in state, else [status
+  message type]; the page refreshes its token on `invalid-csrf`. A missing, repeated or foreign CSRF header is refused, and so is a
+  session that carries no token to compare with."
+  [req session]
+  (let [expected (:csrf session)]
+    (cond
+      (not session) [401 "サインインが必要です。"]
+      (not (and (string? expected) (seq expected)
+                (= expected (aget (.-headers req) "x-cloud-itonami-csrf"))))
+      [403 "CSRF token が一致しません。" "invalid-csrf"])))
+
+(defn- refuse! [res [status message type]]
+  (json res status {:error (cond-> {:message message} type (assoc :type type))}))
+
 (defn- route-hermes
   "The gateway routes; `route` sends every `hg/gateway-path?` here."
   [req res method raw-path session url]
@@ -1505,13 +1520,10 @@
               (session-cookie (:token sess)))))
 
     (and (= method "POST") (= p "/api/passkeys/register/start"))
-    (do
-      (println :rs-1 "entered, session=" (some-> session :user-id))
-      (when-not session
-        (throw (ex-info "サインインが必要です。" {:type :identity/unauthenticated})))
-      (let [csrf-hdr (aget (.-headers req) "x-cloud-itonami-csrf")]
-        (when-not (= csrf-hdr (:csrf session))
-          (throw (ex-info "CSRF token が一致しません。" {:type :identity/invalid-csrf})))
+    (if-let [refusal (mutation-refusal req session)]
+      (refuse! res refusal)
+      (do
+        (println :rs-1 "entered, session=" (some-> session :user-id))
         (let [users (vals (:users (identity-state)))
               user (user-by-id (:user-id session))]
           (when-not user
@@ -1521,10 +1533,8 @@
             (json res 200 r)))))
 
     (and (= method "POST") (= p "/api/passkeys/register/finish"))
-    (when session
-      (let [csrf-hdr (aget (.-headers req) "x-cloud-itonami-csrf")]
-        (when-not (= csrf-hdr (:csrf session))
-          (throw (ex-info "CSRF token が一致しません。" {:type :identity/invalid-csrf}))))
+    (if-let [refusal (mutation-refusal req session)]
+      (refuse! res refusal)
       (.then (read-body! req)
              (fn [body]
                (let [tid (:transaction-id body)
@@ -1564,32 +1574,34 @@
       (json res 200 {:transaction-id tid :options opts :expires-at expires}))
 
     (and (= method "POST") (= p "/api/passkeys/authenticate/finish"))
-    (let [csrf-hdr (aget (.-headers req) "x-cloud-itonami-csrf")
-          body-promise (read-body! req)]
-      (.then body-promise
-             (fn [body]
-               (let [tid (:transaction-id body)
-                     _ (when (and session csrf-hdr (not= csrf-hdr (:csrf session)))
-                         (throw (ex-info "CSRF token が一致しません。"
-                                         {:type :identity/invalid-csrf})))
-                     result (finish-authentication! tid (:credential body))]
-                 (.then result
-                        (fn [wrapped]
-                          (if (:ok wrapped)
-                            (let [sess (:session wrapped)]
-                              (json res 200
-                                    (merge (identity-status-json
-                                            (live-session-for-token (:token sess)))
-                                           {"ok" true})
-                                    (session-cookie (:token sess))))
-                            (json res (or (:status wrapped) 400)
-                                  {:error {:message (str (:error wrapped))}}))))))))
+    ;; Signing in needs no session. A browser that already has one attaches the
+    ;; cookie by itself, so then the page must prove itself with the CSRF token.
+    (if-let [refusal (cond
+                       (not (mutation-allowed? req))
+                       [403 "別のサイトからの操作は受け付けません。"]
+                       (and session (not (bearer-token req)))
+                       (mutation-refusal req session))]
+      (refuse! res refusal)
+      (-> (read-body! req)
+          (.then (fn [body]
+                   (finish-authentication! (:transaction-id body) (:credential body))))
+          (.then (fn [wrapped]
+                   (if (:ok wrapped)
+                     (let [sess (:session wrapped)]
+                       (json res 200
+                             (merge (identity-status-json
+                                     (live-session-for-token (:token sess)))
+                                    {"ok" true})
+                             (session-cookie (:token sess))))
+                     (refuse! res [(or (:status wrapped) 400) (str (:error wrapped))]))))
+          ;; an unusable transaction or credential throws; answer it, or the
+          ;; browser waits for ever
+          (.catch (fn [e] (refuse! res [400 (or (.-message e) (str e))])))))
 
     (and (= method "POST") (= p "/api/auth/signout"))
-    (when session
-      (let [csrf-hdr (aget (.-headers req) "x-cloud-itonami-csrf")]
-        (when-not (= csrf-hdr (:csrf session))
-          (throw (ex-info "CSRF token が一致しません。" {:type :identity/invalid-csrf})))
+    (if-let [refusal (mutation-refusal req session)]
+      (refuse! res refusal)
+      (do
         (transact! (fn [s2]
                      (assoc-in s2 [:identity :sessions (:id session) :revoked?] true)))
         (json res 200 {"ok" true}

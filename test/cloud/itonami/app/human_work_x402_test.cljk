@@ -37,6 +37,8 @@
           (reset! store/state (store/initial-state))
           (run))))))
 
+(declare open-request!)
+
 (defn- open-and-accept! []
   (human-work/register-worker!
    {:display-name "Worker"
@@ -55,14 +57,17 @@
              :checked-at "2026-09-01T00:00:00Z"
              :valid-until "2026-10-01T00:00:00Z"
              :evidence-ref "identity:receipt:1"})
+  (open-request! "2026-09-02"))
+
+(defn- open-request! [day]
   (let [request
         (human-work/create-request!
          {:organization-id "org-1" :visibility "public"
           :title "Inspect a site" :summary "Physical inspection"
           :category "inspection" :work-mode "remote"
           :location {:country "JP"}
-          :work-window {:start "2026-09-02T00:00:00Z"
-                        :end "2026-09-02T01:00:00Z"}
+          :work-window {:start (str day "T00:00:00Z")
+                        :end (str day "T01:00:00Z")}
           :requirements {:credentials []}
           :evidence-contract ["report"]
           :compensation {:amount-atomic "10000000"
@@ -103,7 +108,7 @@
                    :resource (:resource required)
                    :accepted accepted
                    :payload {:signature "must-not-persist"
-                             :salt (str "0x" (apply str (repeat 64 "a")))}}
+                             :salt (str "one-time-" id)}}
           funded (x402/fund! configuration id "requester" (encode payload))]
       {:challenge challenge :funded funded})))
 
@@ -130,6 +135,58 @@
     (is (= [[:facilitator :get "/supported"]
             [:facilitator :post "/settle"]]
            (mapv (juxt :provider :method :path) @calls)))))
+
+;; ca-neg-06 (AWAI-4168)
+(defn- signed [id salt]
+  (let [required (:body (x402/fund! configuration id "requester" nil))]
+    {:x402Version 2 :resource (:resource required) :accepted (first (:accepts required))
+     :payload {:signature "test-signature" :salt salt}}))
+
+(defn- refusal [id actor header]
+  (try (x402/fund! configuration id actor header) nil
+       (catch Exception e (:type (ex-data e)))))
+
+(defn- settle-calls [calls]
+  (count (filter #(= "/settle" (:path %)) @calls)))
+
+(deftest refused-payment-signatures-never-reach-the-facilitator
+  (let [calls (atom []) id (:id (open-and-accept!)) salt (str "0x" (apply str (repeat 64 "a")))]
+    (binding [x402/*provider-call!* (provider calls)]
+      (let [good (signed id salt)]
+        (doseq [[label header]
+                [["not base64" "%%%"]
+                 ["not JSON" (kbytes/base64-encode (kbytes/utf8-bytes "not json"))]
+                 ["too large" (encode (assoc good :padding (apply str (repeat 50000 "a"))))]
+                 ["version 1" (encode (assoc good :x402Version 1))]
+                 ["lower amount" (encode (assoc-in good [:accepted :amount] "1"))]
+                 ["other receiver" (encode (assoc-in good [:accepted :payTo] "0x5555555555555555555555555555555555555555"))]
+                 ["other network" (encode (assoc-in good [:accepted :network] "eip155:1"))]
+                 ["other resource" (encode (assoc-in good [:resource :url] "https://itonami.example/other"))]
+                 ["no one-time value" (encode (update good :payload dissoc :salt))]
+                 ["blank one-time value" (encode (assoc-in good [:payload :salt] " "))]]]
+          (is (= :human-work/payment-required (refusal id "requester" header)) label))
+        (is (= :human-work/forbidden (refusal id "worker" (encode good))) "another person")
+        (is (= [] @calls) "nothing was sent")
+        (is (= "unfunded" (get-in (human-work/request id) [:compensation :settlement-status])))
+        (is (= 200 (:status (x402/fund! configuration id "requester" (encode good)))) "positive control")))))
+
+(deftest a-payment-signature-funds-one-request-once
+  (let [calls (atom []) first-id (:id (open-and-accept!)) salt (str "0x" (apply str (repeat 64 "A")))]
+    (binding [x402/*provider-call!* (provider calls)]
+      (let [header (encode (signed first-id salt))]
+        (is (= 200 (:status (x402/fund! configuration first-id "requester" header))))
+        (is (= :human-work/invalid-transition (refusal first-id "requester" header)) "the same request again")
+        (let [second-id (:id (open-request! "2026-09-03"))]
+          (is (not= first-id second-id))
+          (is (= :human-work/payment-required (refusal second-id "requester" header)) "carried to another request")
+          (doseq [replayed [salt (str/lower salt)]]
+            (is (= :human-work/payment-required
+                   (refusal second-id "requester" (encode (signed second-id replayed))))
+                "the one-time value inside a fresh payload"))
+          (is (= 1 (settle-calls calls)))
+          (is (= "unfunded" (get-in (human-work/request second-id) [:compensation :settlement-status])))
+          (is (= 200 (:status (x402/fund! configuration second-id "requester"
+                                          (encode (signed second-id (str "0x" (apply str (repeat 64 "b"))))))))))))))
 
 (deftest verified-work-captures-and-cancelled-work-voids-the-escrow
   (let [capture-calls (atom []) request (open-and-accept!) id (:id request)]

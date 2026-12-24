@@ -237,6 +237,22 @@
              "The facilitator does not advertise auth-capture on this network"))
     true))
 
+(defn- payment-reference!
+  "The one-time value inside the signed payload. The escrow contract spends it
+  once, so a payload whose value already funded a request is a replay."
+  [payload]
+  (let [reference (or (get-in payload [:payload :salt])
+                      (get-in payload [:payload :authorization :nonce]))]
+    (when-not (and (string? reference) (not (str/blank? reference)))
+      (fail! :human-work/payment-required
+             "The signed x402 payload has no one-time value"))
+    (when (some #(= (str/lower reference)
+                    (some-> (get-in % [:compensation :x402 :payment-reference]) str/lower))
+                (vals (get-in (store/snapshot) [:human-work :requests])))
+      (fail! :human-work/payment-required
+             "The signed x402 payload was already used"))
+    reference))
+
 (defn fund!
   "Return an HTTP-shaped 402 challenge or settle a PAYMENT-SIGNATURE into escrow."
   [configuration request-id actor payment-signature]
@@ -253,8 +269,12 @@
                        (= requirements (:accepted payload)))
           (fail! :human-work/payment-required
                  "The signed x402 payload does not match this request"))
-        (supported! settings)
-        (let [settled (*provider-call!*
+        (when-not (contains? #{nil (:resource payment-required)} (:resource payload))
+          (fail! :human-work/payment-required
+                 "The signed x402 payload names another resource"))
+        (let [payment-reference (payment-reference! payload)
+              _ (supported! settings)
+              settled (*provider-call!*
                        settings
                        {:provider :facilitator :method :post :path "/settle"
                         :body {:x402Version 2
@@ -266,9 +286,7 @@
             (fail! :human-work/payment-provider-failed
                    "x402 escrow authorization did not settle"
                    {:reason (:errorReason settled)}))
-          (let [payment-reference (or (get-in payload [:payload :salt])
-                                      (get-in payload [:payload :authorization :nonce]))
-                updated
+          (let [updated
                 (update-request!
                  request-id
                  #(-> %
