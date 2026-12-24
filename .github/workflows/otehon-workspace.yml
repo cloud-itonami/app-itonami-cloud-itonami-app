@@ -1,11 +1,7 @@
 name: Otehon workspace contract
 
+# Manual only: the checks run from .awai/ci.json on the Awai VM plane (AWAI-4466).
 on:
-  pull_request:
-    paths: ['otehon/**', '.github/workflows/otehon-workspace.yml']
-  push:
-    branches: [main]
-    paths: ['otehon/**', '.github/workflows/otehon-workspace.yml']
   workflow_dispatch:
 
 permissions:
