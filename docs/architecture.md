@@ -23,6 +23,16 @@ its Swift implementation.
 | Cross-network agent messaging | AGNTCY SLIM envelope implemented; publisher disabled until configured |
 | Secret access | named environment variables at provider boundary |
 
+## Fleet catalog and advertising
+
+The fleet catalog (`resources/itonami-fleet-catalog.edn`) lists the sector
+agents that exist. A row does not mean that this app calls that agent. The
+advertising agent (`cloud-itonami-isic-7310`) is such a row: this app places,
+changes and pays for no advertising, and holds no connection to an outside ad
+provider. Advertising runs on Itonami's own ad network, in
+`network-awai/app-itonami-adserver`, without Google or Meta (decided
+2026-10-29).
+
 ## Workspace integrations
 
 `GET /api/workspace` composes read models from authorities that already exist
