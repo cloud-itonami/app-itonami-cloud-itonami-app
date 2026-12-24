@@ -69,7 +69,7 @@
                     {:type :authority/disabled :authority authority-key}))))
 
 (defn- payment-facts
-  "The six facts the payment pre-check stands on, read from the store.
+  "The seven facts the payment pre-check stands on, read from the store.
 
   `:funding-account-id` is taken from the request because naming the account
   money comes out of is the caller's decision -- but the ACCOUNT is looked up, so
@@ -82,7 +82,8 @@
         balance (when account
                   (funding/balance session (:id account)))
         proposals (vals (get-in (store/snapshot) [:authority :proposals]))
-        settled (payment/settled-references proposals (:organization-id session))]
+        settled (payment/settled-references proposals (:organization-id session))
+        reference (some-> (:reference request) str str/trim)]
     (assoc request
            :posture (posture/subject-posture session configuration)
            :funding-account account
@@ -102,9 +103,15 @@
            ;; Always a boolean, never nil: the adapter refuses a non-boolean, and
            ;; that refusal is meant to catch a caller who forgot to state it --
            ;; not this function, which has read the history and knows.
-           :already-settled? (contains? settled
-                                        (some-> (:reference request) str
-                                                str/trim)))))
+           :already-settled? (contains? settled reference)
+           :outgoing (when balance
+                       (funding/outgoing
+                        balance proposals
+                        {:organization-id (:organization-id session)
+                         :account-id (:id account)
+                         :reference reference
+                         :now (store/now)
+                         :max-age-seconds (funding/max-age-seconds configuration)})))))
 
 (defn- number-facts
   "The facts the numbering pre-check stands on, read from the store and from

@@ -5831,6 +5831,7 @@
                      :authority/disabled 501
                      :authority/unknown-authority 404
                      :authority/proposal-not-found 404
+                     :authority/commit-in-progress 409
                      ;; The Passkey assertion did not authorise THIS proposal.
                      :authority/approval-mismatch 403
                      ;; The assertion was genuine and for this proposal, but the
@@ -5888,6 +5889,10 @@
                      :payment/balance-unknown 409
                      ;; Exactly what 402 is for.
                      :payment/insufficient-funds 402
+                     :payment/insufficient-available-funds 402
+                     ;; Covered by the balance, but not beside the payments
+                     ;; already proposed or settled from the same account.
+                     :payment/funds-reserved 402
                      ;; Held by the cross-domain SIM-swap invariant, not by
                      ;; anything wrong with the request.
                      :payment/spend-hold 423
@@ -5895,6 +5900,8 @@
                      ;; owns — `authority.api` injects both on every review.
                      :payment/posture-unknown 500
                      :payment/settlement-history-unknown 500
+                     :payment/scheduled-debit-unstated 500
+                     :payment/outgoing-unstated 500
 
                      (control-plane-error-status (:type (ex-data error))))
                    {:error {:type (name (or (:type (ex-data error))

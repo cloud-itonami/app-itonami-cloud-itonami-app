@@ -318,8 +318,9 @@
   (let [account (setup-account!)
         card (cs/link-card! session (assoc mf-card :funding-account-id (:id account)))]
     (testing "with nothing scheduled, ¥60,000 out of ¥100,000 passes"
-      (is (nil? (refuses #(api/review! payment-on session :payment
-                                       (settle-request account))))))
+      (let [p (api/review! payment-on session :payment (settle-request account))]
+        ;; declined, so that it does not hold the money the next one asks for
+        (api/reject! payment-on session :payment (:id p))))
     (cs/record-billing-cycle! session
                               {:card-id (:id card) :closing-date "2026-08-31"
                                :debit-date (subs (store/now) 0 10)
@@ -375,4 +376,6 @@
                                :balance (funding/balance session (:id account))
                                :balance-freshness {:funding/status :fresh}
                                :already-settled? false
+                               :outgoing {:funding/status :known
+                                          :funding/amount-minor 0}
                                :posture {:authority/posture :normal}))))))))

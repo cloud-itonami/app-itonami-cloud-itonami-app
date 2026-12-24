@@ -84,6 +84,7 @@ and refuses in this order:
 | `:payment/settlement-history-unknown`, `:payment/duplicate-settlement` | telling someone they are short of funds for an invoice they already paid sends them to the wrong problem |
 | `:payment/balance-unknown` | a stale or absent figure is not an answer |
 | `:payment/insufficient-funds` | **the June failure, encoded as a gate** |
+| `:payment/funds-reserved` | the balance covers this payment, but not beside the others (AWAI-4168) |
 
 Deduplication is keyed on the invoice reference and is **organization-scoped
 and `:committed`-only**. An invoice is owed by the company, so a colleague
@@ -132,14 +133,32 @@ exact terms. Like every other authority in this fleet the settlement actor is
 propose-only, so `:committed` means *a governed proposal was recorded*. A UI
 that renders it as "paid" is lying.
 
-### The funds gate is evaluated at review time only
+### The balance is what the bank said, less what was promised here
 
 The balance is deliberately **not** in the digest material. Binding it would
-invalidate a legitimate approval every time an unrelated deposit landed. The
-cost is stated rather than hidden: a balance can fall between review and commit
-and this adapter will not notice. `:balance-at-review` is recorded on the
-proposal so a reader can see what it was judged on, and the authority's own
-governor is the gate expected to see a later shortfall.
+invalidate a legitimate approval every time an unrelated deposit landed.
+`:balance-at-review` and `:outgoing-at-review` are recorded on the proposal so a
+reader can see what it was judged on.
+
+A settlement does not change the recorded balance, because no money moves here.
+Until 2026-12-25 nothing else counted it either, so two invoices could each pass
+the gate although the account covered one of them. Now `funding/outgoing` is
+subtracted, and the gate runs three times inside the store transaction that
+records the step: at review, at approval and at commit (AWAI-4168).
+
+- A payment counts from its review until it is rejected or refused, or until a
+  balance includes it: one stated after the settlement and after the due date.
+- A proposal nobody answered stops counting when it is older than a balance may
+  be (24 hours by default). It is checked again if somebody approves it later.
+- Proposals with the same reference are one invoice and count once.
+- A hand-off that got no answer counts like a settlement, because the authority
+  may have recorded it.
+- A payment without a due date counts as included in any balance stated after it
+  was settled. If the transfer is made later than that, the figure is too high;
+  record the due date to avoid this.
+
+An approval that was not handed off yet can be taken back, which frees the
+money it held.
 
 ### `:payment` ships disabled
 

@@ -86,7 +86,9 @@
          "recorded balance and how usable it is. A balance that was never "
          "recorded is null and its status is never-recorded -- it is NOT zero, "
          "and must not be reported as zero. A balance older than the configured "
-         "window is stale. Both refuse a payment. Use this to find the "
+         "window is stale. Both refuse a payment. outgoing-minor is what "
+         "payments already proposed or settled here will still take out of that "
+         "balance; a new payment has only the rest. Use this to find the "
          "funding-account-id that payment_review needs.")
     :parameters {:type "object" :properties {}}}
 
@@ -158,7 +160,8 @@
     (str "Propose settling a payable. Runs the deterministic pre-check and, if "
          "it passes, records a proposal AWAITING A HUMAN'S PASSKEY. This does "
          "not pay anything and does not approve anything. It refuses — before a "
-         "human is asked — when the recorded balance does not cover the amount, "
+         "human is asked — when the recorded balance, less the payments already "
+         "proposed or settled here, does not cover the amount, "
          "when that balance is unknown or stale, when this reference was already "
          "settled by anyone in the organization, or when an eSIM ownership "
          "transfer currently holds spend for this subject. The balance, its "
@@ -206,7 +209,7 @@
 
    {:name "payment_reject"
     :description
-    "Record that the human declined a proposal awaiting their Passkey. Terminal. Only call this when a human actually declined — it is a record of their decision, not a way to clear a queue."
+    "Record that the human declined a proposal awaiting their Passkey, or took back an approval that was not committed yet. Terminal; frees the money it held. Only call this when a human actually declined — it is a record of their decision, not a way to clear a queue."
     :parameters {:type "object"
                  :properties {:proposal-id {:type "string"}}
                  :required ["proposal-id"]}}])
@@ -225,7 +228,7 @@
     (into {} (map (fn [[k v]] [(keyword k) v])) payee)))
 
 (defn- account-view [configuration session' record]
-  (let [{:keys [account balance freshness]}
+  (let [{:keys [account balance freshness outgoing]}
         (funding/account-view configuration session' record)]
     {:funding-account-id (:id account)
      :label (:label account)
@@ -237,6 +240,8 @@
      :status (:status account)
      ;; nil, never 0 -- see the tool description.
      :balance-minor (:amount-minor balance)
+     ;; The part of it that payments made here will still take.
+     :outgoing-minor (:funding/amount-minor outgoing)
      :balance-as-of (:as-of balance)
      :balance-source (:source balance)
      :balance-status (:funding/status freshness)
