@@ -1,6 +1,8 @@
 (ns cloud.itonami.app.workspace
   "Read-only adapters for the existing Kotoba and Cloud Itonami workspace systems."
   (:require [kotoba.bytes :as kbytes] [calendar.model :as calendar]
+            [cloud.itonami.app.config :as config]
+            [cloud.itonami.app.config-policy :as config-policy]
             [cloud.itonami.app.identity :as local-identity]
             [kotoba.json :as json]
             [clojure.java.io :as io]
@@ -348,15 +350,15 @@
     (catch Exception error
       {:exit 127 :output (.getMessage error)}))))
 
-(defn projects-snapshot []
-  (let [scope (github/scope "kotoba-lang" "kotoba")
+(defn- project-scope-snapshot [{:keys [owner repo]}]
+  (let [scope (github/scope owner repo)
         query github/projects-v2-query
         delegated-token (local-identity/access-token :github)
         {:keys [exit output]}
         (process-result ["gh" "api" "graphql"
                          "-f" (str "query=" query)
-                         "-F" "owner=kotoba-lang"
-                         "-F" "repo=kotoba"]
+                         "-f" (str "owner=" owner)
+                         "-f" (str "repo=" repo)]
                         (if delegated-token {"GH_TOKEN" delegated-token} {}))]
     (if (zero? exit)
       (let [body (json/read-str output :key-fn keyword)
@@ -378,6 +380,19 @@
        :message (if (str/includes? output "INSUFFICIENT_SCOPES")
                   "GitHub Projects の読み取りには read:project 権限が必要です。"
                   "GitHub Projects に接続できませんでした。")})))
+
+(defn projects-snapshot
+  "The configured GitHub Projects boards; see `config-policy/github-project-scopes`."
+  ([] (projects-snapshot (config-policy/github-project-scopes (config/load-config))))
+  ([scopes]
+   (if (seq scopes)
+     (config-policy/merge-project-snapshots (mapv project-scope-snapshot scopes))
+     {:source "kotoba-lang/com-github"
+      :mode "live"
+      :status "not-configured"
+      :views ["Table" "Board" "Roadmap"]
+      :items []
+      :message "表示する GitHub Projects が設定されていません。設定の :workspace :github-projects に :owner と :repo を書いてください。"})))
 
 (defn- iso-range []
   (let [start (-> (ZonedDateTime/now jst)

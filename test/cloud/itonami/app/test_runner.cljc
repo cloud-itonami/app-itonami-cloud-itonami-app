@@ -4,7 +4,7 @@
   never runs, and the build stays green while the tests in it never execute.
   (Measured: `storj_test.clj` was added and the count did not move.) So the
   list stays explicit, and `-main` refuses to run a suite that does not cover
-  every `.clj` or `.cljc` test file on the path."
+  every `.clj`, `.cljc` or `.cljk` test file on the path."
   (:require [kotoba.io :as io]
             [kotoba.lang.text :as str]
             [kotoba.test :as test]
@@ -86,6 +86,15 @@
             [cloud.itonami.app.native-canary-test]
             [cloud.itonami.app.health-kotoba-parity-test]
             [cloud.itonami.app.workforce-cadence-kotoba-parity-test]
+            [cloud.itonami.app.workforce-classpath-test]
+            [cloud.itonami.app.awai-registry-test]
+            [cloud.itonami.app.github-webhook-test]
+            [cloud.itonami.app.hermes-gateway-http-test]
+            [cloud.itonami.app.hermes-gateway-test]
+            [cloud.itonami.app.hermes-surface-test]
+            [cloud.itonami.app.mcp-ui-test]
+            [cloud.itonami.app.public-bot-catalog-test]
+            [cloud.itonami.app.share-grant-test]
             [cloud.itonami.app.health-http-test]
             [cloud.itonami.app.store-core-test]
             [cloud.itonami.app.store-core-kotoba-parity-test]
@@ -346,6 +355,15 @@
     cloud.itonami.app.native-canary-test
     cloud.itonami.app.health-kotoba-parity-test
     cloud.itonami.app.workforce-cadence-kotoba-parity-test
+    cloud.itonami.app.workforce-classpath-test
+    cloud.itonami.app.awai-registry-test
+    cloud.itonami.app.github-webhook-test
+    cloud.itonami.app.hermes-gateway-http-test
+    cloud.itonami.app.hermes-gateway-test
+    cloud.itonami.app.hermes-surface-test
+    cloud.itonami.app.mcp-ui-test
+    cloud.itonami.app.public-bot-catalog-test
+    cloud.itonami.app.share-grant-test
     cloud.itonami.app.health-http-test
     cloud.itonami.app.store-core-test
     cloud.itonami.app.store-core-kotoba-parity-test
@@ -544,15 +562,15 @@
     cloud.itonami.app.storefront-http-test])
 
 (defn- test-namespaces-on-disk
-  "Derive namespace symbols from `*_test.clj` and `*_test.cljc` paths under test/."
+  "Derive namespace symbols from `*_test.clj`, `.cljc` and `.cljk` paths under test/."
   []
   (->> (io/file-seq (io/file "test"))
        (filter #(io/file? %))
        (map #(io/path %))
-       (filter #(re-find #"_test\.cljc?$" %))
+       (filter #(re-find #"_test\.clj[ck]?$" %))
        (map #(-> %
                  (str/replace #"^test/" "")
-                 (str/replace #"\.cljc?$" "")
+                 (str/replace #"\.clj[ck]?$" "")
                  (str/replace "_" "-")
                  (str/replace "/" ".")
                  symbol))

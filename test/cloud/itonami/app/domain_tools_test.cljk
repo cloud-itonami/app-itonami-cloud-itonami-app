@@ -25,11 +25,10 @@
       (is (= {:success true :result {:ok true}}
              (cloudflare/request! configuration
                                   (yadori/check-request "acct" ["example.com"]))))
-      (is (= "POST" (.method @seen)))
+      (is (= :post (:method @seen)))
       (is (= "https://api.cloudflare.com/client/v4/accounts/acct/registrar/domain-check"
-             (str (.uri @seen))))
-      (is (= ["Bearer secret-token"]
-             (vec (.allValues (.headers @seen) "Authorization")))))))
+             (:url @seen)))
+      (is (= "Bearer secret-token" (get-in @seen [:headers "Authorization"]))))))
 
 (deftest domain-surface-is-dark-without-every-gate
   (with-redefs [cloudflare/available? (constantly true)
