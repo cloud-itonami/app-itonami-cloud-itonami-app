@@ -7,7 +7,9 @@
     "build": "node scripts/build-osdk-view-browser.mts",
     "check": "pnpm --dir osdk exec tsc -p ../tsconfig.scripts.json && pnpm test",
     "test": "pnpm --dir osdk run check && pnpm --dir osdk-view run check && node --test test/mobile-build-bundle.test.mts test/zero-sh-scripts.test.mts && node test/signal_browser_test.js && node test/bots-realtime.js",
-    "test:browser": "node --test test/*.browser.js"
+    "test:browser": "node --test test/*.browser.js",
+    "test:host": "node --test test/agency-tools.test.mjs test/itonami-mcp-ui.test.mjs test/plugin-packaging.test.mjs",
+    "test:signin-ux": "node test/signin-ux.mjs"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0"

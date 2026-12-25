@@ -1,0 +1,87 @@
+{
+  "schema": "awai-repo-ci.v1",
+  "image": "awai-ci-clj24:20261217",
+  "jobs": [
+    {
+      "id": "app",
+      "memoryMiB": 4096,
+      "install": [
+        "pnpm install --frozen-lockfile",
+        "pnpm --dir osdk install --frozen-lockfile",
+        "d=.awai-ci/kotoba; git init -q $d && git -C $d remote add origin https://github.com/kotoba-lang/kotoba.git && git -C $d sparse-checkout set --no-cone '/lib/kotoba.kotobaHir/' '/lib/kotoba.edn/' '/lib/kotoba.coll/' '/lib/kotoba.text/' '/lib/kotoba.webauthn/' '/lib/org.w3.webauthn/' '/lib/org.chainagnostic.cacao/' '/lib/kotoba.shinkansen/' '/lib/kotoba.osaho/' '/lib/org.ietf.cbor/' '/lib/gov.nist.sha2/' '/lib/kotoba.bytes/' '/lib/kotoba.json/' '/lib/kotoba.error/' '/lib/kotoba.test/' '/lib/kotoba.spec/' && git -C $d fetch -q --depth 1 --filter=blob:none origin 4b2d03ed49fc555b8597d4692837d72b6af4e464 && git -C $d checkout -q FETCH_HEAD",
+        "mkdir -p .awai-ci/deb && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zip/zip_3.0-15+deb13u1_amd64.deb' && echo '35b7ee1f2afbced2c356d5f7486ff5a05a961628fe7c7f08c582b6b2843e6489  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb",
+        "mkdir -p .awai-ci/deb .awai-ci/bin && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/r/rsync/rsync_3.5.0+ds1-0+deb13u2_amd64.deb' && echo 'ae4136280d73f307f0908d9aa8e0f05d94b9ad8c35124ba9b83cb994c2f337e8  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb && curl -fsSL --proto =https --retry 3 -o /tmp/x.deb 'https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/p/popt/libpopt0_1.19+dfsg-2_amd64.deb' && echo '07f649b706852af937654295697dcfc7858f3295718ec18681dce1704663e4f2  /tmp/x.deb' | sha256sum -c - && dpkg-deb -x /tmp/x.deb .awai-ci/deb && printf '#!/bin/sh\\nLD_LIBRARY_PATH=/w/.awai-ci/deb/usr/lib/x86_64-linux-gnu exec /w/.awai-ci/deb/usr/bin/rsync \"$@\"\\n' > .awai-ci/bin/rsync && chmod +x .awai-ci/bin/rsync && .awai-ci/bin/rsync --version | head -1",
+        "node --test test/dds-pin.test.mjs"
+      ],
+      "steps": [
+        {
+          "id": "human-approval-contract",
+          "run": "bb scripts/test-human-approval-contract.cljk src/cloud/itonami/app/bots.cljk"
+        },
+        {
+          "id": "sales-cost-model",
+          "run": "python3 -m unittest discover -s test -p itonami_sales_cost_model_test.py"
+        },
+        {
+          "id": "osdk-conformance",
+          "run": "pnpm --dir osdk run check"
+        },
+        {
+          "id": "typecheck-scripts",
+          "run": "pnpm --dir osdk exec tsc -p ../tsconfig.scripts.json"
+        },
+        {
+          "id": "public-gateway",
+          "run": "npm run check && npm test",
+          "workdir": "deploy/awai-public-gateway"
+        },
+        {
+          "id": "host-ui-packaging",
+          "run": "export PATH=$PATH:$PWD/.awai-ci/deb/usr/bin; NBB=$PWD/node_modules/.bin/nbb pnpm run test:host"
+        },
+        {
+          "id": "mobile-bundle-and-scripts",
+          "run": "export PATH=/w/.awai-ci/bin:$PATH; node --test test/mobile-build-bundle.test.mts test/zero-sh-scripts.test.mts"
+        },
+        {
+          "id": "signin-cljc-loads",
+          "run": "bb -e '(doseq [f [\"src/cloud/itonami/app/signin_server.cljc\" \"test/signin_server_handoff_nbb.cljc\" \"test/signin_server_exchange_negcontrols_nbb.cljc\" \"test/signin_server_csrf_negcontrols_nbb.cljc\"]] (load-file f) (println \"CLJ-LOAD-OK\" f))'"
+        },
+        {
+          "id": "signin-server",
+          "run": "KBB_NO_STDLIB=1 kbb --backend sci --config /dev/null --classpath \"src:resources:scripts/nbb_compat:.awai-ci/kotoba/lib/kotoba.kotobaHir/src:.awai-ci/kotoba/lib/kotoba.edn/src:.awai-ci/kotoba/lib/kotoba.coll/src:.awai-ci/kotoba/lib/kotoba.text/src:.awai-ci/kotoba/lib/kotoba.webauthn/src:.awai-ci/kotoba/lib/org.w3.webauthn/src:.awai-ci/kotoba/lib/org.chainagnostic.cacao/src:.awai-ci/kotoba/lib/kotoba.shinkansen/src:.awai-ci/kotoba/lib/kotoba.osaho/src:.awai-ci/kotoba/lib/org.ietf.cbor/src:.awai-ci/kotoba/lib/gov.nist.sha2/src:.awai-ci/kotoba/lib/kotoba.bytes/src:.awai-ci/kotoba/lib/kotoba.json/src:.awai-ci/kotoba/lib/kotoba.error/src:.awai-ci/kotoba/lib/kotoba.test/src\" test/signin_server_handoff_nbb.cljc; KBB_NO_STDLIB=1 kbb --backend sci --config /dev/null --classpath \"src:resources:scripts/nbb_compat:.awai-ci/kotoba/lib/kotoba.kotobaHir/src:.awai-ci/kotoba/lib/kotoba.edn/src:.awai-ci/kotoba/lib/kotoba.coll/src:.awai-ci/kotoba/lib/kotoba.text/src:.awai-ci/kotoba/lib/kotoba.webauthn/src:.awai-ci/kotoba/lib/org.w3.webauthn/src:.awai-ci/kotoba/lib/org.chainagnostic.cacao/src:.awai-ci/kotoba/lib/kotoba.shinkansen/src:.awai-ci/kotoba/lib/kotoba.osaho/src:.awai-ci/kotoba/lib/org.ietf.cbor/src:.awai-ci/kotoba/lib/gov.nist.sha2/src:.awai-ci/kotoba/lib/kotoba.bytes/src:.awai-ci/kotoba/lib/kotoba.json/src:.awai-ci/kotoba/lib/kotoba.error/src:.awai-ci/kotoba/lib/kotoba.test/src\" test/signin_server_exchange_negcontrols_nbb.cljc; KBB_NO_STDLIB=1 kbb --backend sci --config /dev/null --classpath \"src:resources:scripts/nbb_compat:.awai-ci/kotoba/lib/kotoba.kotobaHir/src:.awai-ci/kotoba/lib/kotoba.edn/src:.awai-ci/kotoba/lib/kotoba.coll/src:.awai-ci/kotoba/lib/kotoba.text/src:.awai-ci/kotoba/lib/kotoba.webauthn/src:.awai-ci/kotoba/lib/org.w3.webauthn/src:.awai-ci/kotoba/lib/org.chainagnostic.cacao/src:.awai-ci/kotoba/lib/kotoba.shinkansen/src:.awai-ci/kotoba/lib/kotoba.osaho/src:.awai-ci/kotoba/lib/org.ietf.cbor/src:.awai-ci/kotoba/lib/gov.nist.sha2/src:.awai-ci/kotoba/lib/kotoba.bytes/src:.awai-ci/kotoba/lib/kotoba.json/src:.awai-ci/kotoba/lib/kotoba.error/src:.awai-ci/kotoba/lib/kotoba.test/src\" test/signin_server_csrf_negcontrols_nbb.cljc"
+        },
+        {
+          "id": "payment-and-webhook-refusals",
+          "run": "bb scripts/test-payment-webhook-negcontrols.clj .awai-ci/kotoba/lib"
+        },
+        {
+          "id": "signin-ux",
+          "run": "pnpm run test:signin-ux"
+        },
+        {
+          "id": "hermes-gateway",
+          "run": "KBB_NO_STDLIB=1 kbb --backend sci --config /dev/null --classpath \"src:resources:scripts/nbb_compat:.awai-ci/kotoba/lib/kotoba.kotobaHir/src:.awai-ci/kotoba/lib/kotoba.edn/src:.awai-ci/kotoba/lib/kotoba.coll/src:.awai-ci/kotoba/lib/kotoba.text/src:.awai-ci/kotoba/lib/kotoba.webauthn/src:.awai-ci/kotoba/lib/org.w3.webauthn/src:.awai-ci/kotoba/lib/org.chainagnostic.cacao/src:.awai-ci/kotoba/lib/kotoba.shinkansen/src:.awai-ci/kotoba/lib/kotoba.osaho/src:.awai-ci/kotoba/lib/org.ietf.cbor/src:.awai-ci/kotoba/lib/gov.nist.sha2/src:.awai-ci/kotoba/lib/kotoba.bytes/src:.awai-ci/kotoba/lib/kotoba.json/src:.awai-ci/kotoba/lib/kotoba.error/src:.awai-ci/kotoba/lib/kotoba.test/src:test\" test/cloud/itonami/app/hermes_gateway_test.cljk"
+        },
+        {
+          "id": "otehon-portable-policy",
+          "run": "bb -cp otehon/src:otehon/test -m itonami.workspace-test"
+        }
+      ]
+    },
+    {
+      "id": "secret-scan",
+      "memoryMiB": 1024,
+      "install": [
+        "mkdir -p .awai-ci/bin && curl -fsSL --proto =https --retry 3 -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz && echo 'a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  /tmp/gitleaks.tgz' | sha256sum -c - && tar -xzf /tmp/gitleaks.tgz -C .awai-ci/bin gitleaks",
+        "h=$(git log -1 --format=%s | grep -oE '[0-9a-f]{40}$'); git init -q --bare .awai-ci/history.git && git -C .awai-ci/history.git fetch -q https://github.com/cloud-itonami/app-itonami-cloud-itonami-app.git main:refs/heads/main $h:refs/heads/evaluated"
+      ],
+      "steps": [
+        {
+          "id": "commits-since-main",
+          "run": "g=.awai-ci/history.git; h=$(git -C $g rev-parse evaluated); b=$(git -C $g merge-base main evaluated); if [ $b = $h ]; then b=$(git -C $g rev-parse evaluated^); fi; echo \"$b..$h\"; .awai-ci/bin/gitleaks git --redact --no-banner --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --log-opts=\"$b..$h\" $g"
+        }
+      ]
+    }
+  ]
+}
