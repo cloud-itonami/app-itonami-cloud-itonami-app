@@ -10,6 +10,7 @@
             [inga-node.seams :as seams]
             [inga-node.store :as node-store]
             [cloud.itonami.app.awai-amano-adapter :as adapter]
+            [cloud.itonami.app.private-host :as private-host]
             [clojure.string :as str]
             ["node:crypto" :as crypto]
             ["node:fs" :as fs]
@@ -52,13 +53,9 @@
            (empty? (.-password url))
            (empty? (.-search url))
            (empty? (.-hash url))
-           (re-matches #"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+"
-                       hostname)
-           (not (re-matches #"[0-9.]+" hostname))
+           (private-host/public-domain-name? hostname)
            (not-any? #(str/ends-with? hostname %)
-                     [".localhost" ".local" ".internal" ".home.arpa"
-                      ".test" ".invalid" ".example" ".workers.dev"
-                      ".pages.dev"])))
+                     [".test" ".invalid" ".example" ".workers.dev" ".pages.dev"])))
     (catch :default _ false)))
 
 (defn- valid-witnesses? [witnesses]

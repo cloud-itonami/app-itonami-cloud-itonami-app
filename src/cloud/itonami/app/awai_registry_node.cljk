@@ -7,6 +7,7 @@
   trust configuration; this does not prove operator independence or consensus."
   (:require [cloud.itonami.app.awai-apps :as apps]
             [cloud.itonami.app.awai-envelope :as envelope]
+            [cloud.itonami.app.private-host :as private-host]
             [clojure.string :as str]
             [kotoba.protocol.vocab :as vocab]
             ["./awai_registry_checkpoint.mjs"
@@ -25,14 +26,8 @@
    :body {:status "unavailable" :reason reason}})
 
 (defn- public-peer-host? [hostname]
-  (and (string? hostname)
-       (= hostname (str/lower-case hostname))
-       (re-matches #"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+"
-                   hostname)
-       (not (re-matches #"[0-9.]+" hostname))
-       (not-any? #(str/ends-with? hostname %)
-                 [".localhost" ".local" ".internal" ".home.arpa"
-                  ".test" ".invalid" ".example"])))
+  (and (private-host/public-domain-name? hostname)
+       (not-any? #(str/ends-with? hostname %) [".test" ".invalid" ".example"])))
 
 (defn- endpoint-url [value]
   (try
