@@ -10,6 +10,7 @@
             [kotoba.json :as json]
             [kotoba.lang.text :as str]
             [cloud.itonami.app.awai-envelope :as envelope]
+            [cloud.itonami.app.private-host :as private-host]
             [kotoba.protocol.cid :as cid]
             [kotoba.protocol.vocab :as vocab])
   (:import [java.io ByteArrayOutputStream]
@@ -183,14 +184,8 @@
     (catch Exception _ false)))
 
 (defn- public-peer-host? [hostname]
-  (and (string? hostname)
-       (= hostname (cstr/lower-case hostname))
-       (re-matches #"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+"
-                   hostname)
-       (not (re-matches #"[0-9.]+" hostname))
-       (not-any? #(cstr/ends-with? hostname %)
-                 [".localhost" ".local" ".internal" ".home.arpa"
-                  ".test" ".invalid" ".example"])))
+  (and (private-host/public-domain-name? hostname)
+       (not-any? #(cstr/ends-with? hostname %) [".test" ".invalid" ".example"])))
 
 (defn- endpoint-uri [value]
   (try

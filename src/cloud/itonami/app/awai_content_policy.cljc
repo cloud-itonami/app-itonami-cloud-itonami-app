@@ -5,22 +5,21 @@
   local-only names. It does not prove DNS ownership, operator independence, or
   the address to which a hostname resolves. Each origin must carry an expected
   SHA-256 pin for the TLS subject public key."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [cloud.itonami.app.private-host :as private-host]))
 
 (def minimum-origin-count 3)
 
 (def ^:private blocked-hosts
   #{"cloudflare.com" "cloudflare.net" "cloudflare-dns.com"
-    "workers.dev" "pages.dev" "r2.dev" "cfargotunnel.com"
-    "localhost" "localhost.localdomain"})
+    "workers.dev" "pages.dev" "r2.dev" "cfargotunnel.com"})
 
 (def ^:private blocked-host-suffixes
   [".workers.dev" ".pages.dev" ".r2.dev" ".cfargotunnel.com"
-   ".cloudflare.com" ".cloudflare.net" ".cloudflare-dns.com"
-   ".localhost" ".localdomain" ".local" ".internal" ".test"])
+   ".cloudflare.com" ".cloudflare.net" ".cloudflare-dns.com" ".test"])
 
 (defn cloudflare-host?
-  "Return true for known Cloudflare-operated hostnames.
+  "Return true for known Cloudflare-operated hostnames and for private hosts.
 
   This prevents signed app bindings and content-origin records from depending
   on provider-owned aliases such as `workers.dev` or `pages.dev`. It does not
@@ -31,22 +30,14 @@
    (and (string? host)
         (let [host (str/lower-case host)]
           (or (contains? blocked-hosts host)
-              (some #(str/ends-with? host %) blocked-host-suffixes))))))
+              (some #(str/ends-with? host %) blocked-host-suffixes)
+              (private-host/private-host? host))))))
 
 (defn- blocked-origin-host? [host]
   (cloudflare-host? host))
 
 (defn- valid-host? [host]
-  (and (string? host)
-       (<= 1 (count host) 253)
-       (= host (str/lower-case host))
-       (not (str/ends-with? host "."))
-       (not (str/includes? host ":"))
-       (not (re-matches #"(?:[0-9]{1,3}\.){3}[0-9]{1,3}" host))
-       (<= 2 (count (str/split host #"\.")))
-       (every? #(and (<= 1 (count %) 63)
-                     (re-matches #"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?" %))
-               (str/split host #"\."))
+  (and (private-host/public-domain-name? host)
        (not (blocked-origin-host? host))))
 
 (defn- normalize-origin [record now]
